@@ -2,6 +2,8 @@ use std::time::{Duration, Instant};
 
 use rand::Rng;
 
+use crate::vocabulary::WordOptions;
+
 use super::{
     hat::Hat, round::Round, Attempt, AttemptId, Card, EndReason, Error, GameId, Pair, PauseReason,
     PlayerId, Rotation, RoundAction, RoundId, RoundRecord, Settings,
@@ -66,6 +68,7 @@ pub enum Command {
     RefillHat {
         candidates: Vec<Card>,
         allow_smaller_hat: bool,
+        words: Option<WordOptions>,
     },
     Finish,
 }
@@ -112,7 +115,7 @@ impl Game {
         settings.validate()?;
         let pair = rotation.pair(0, 0).ok_or(Error::TooFewPlayers)?;
         let mut hat = Hat::default();
-        hat.rebuild(candidates, settings, allow_smaller_hat, rng)?;
+        hat.rebuild(candidates, &settings, allow_smaller_hat, rng)?;
         Ok(Self {
             id,
             rotation,
@@ -162,12 +165,16 @@ impl Game {
         self.round.attempts.len()
     }
 
-    pub fn settings(&self) -> Settings {
-        self.settings
+    pub fn settings(&self) -> &Settings {
+        &self.settings
     }
 
-    pub fn pending_settings(&self) -> Option<Settings> {
-        self.pending.as_ref().map(|(settings, _)| *settings)
+    pub fn pending_settings(&self) -> Option<&Settings> {
+        self.pending.as_ref().map(|(settings, _)| settings)
+    }
+
+    pub fn eligible_count(&self, candidates: &[Card], options: &WordOptions) -> usize {
+        self.hat.eligible_count(candidates, options)
     }
 
     pub fn cards_available(&self) -> usize {
@@ -295,12 +302,18 @@ impl Game {
                 self.pending = Some((settings, candidates));
             }
             Command::StartNextCircle { allow_smaller_hat } => {
-                if self.phase != Phase::BetweenCircles {
+                if self.phase != Phase::BetweenCircles
+                    && !(self.phase
+                        == (Phase::HatExhausted {
+                            between_circles: true,
+                        })
+                        && self.pending.is_some())
+                {
                     return Err(Error::WrongPhase);
                 }
                 if let Some((settings, cards)) = &self.pending {
-                    self.hat.rebuild(cards, *settings, allow_smaller_hat, rng)?;
-                    self.settings = *settings;
+                    self.hat.rebuild(cards, settings, allow_smaller_hat, rng)?;
+                    self.settings = settings.clone();
                     self.pending = None;
                 }
                 self.phase = Phase::AwaitingReady;
@@ -308,12 +321,21 @@ impl Game {
             Command::RefillHat {
                 candidates,
                 allow_smaller_hat,
+                words,
             } => {
                 let Phase::HatExhausted { between_circles } = self.phase else {
                     return Err(Error::WrongPhase);
                 };
+                let mut settings = self.settings.clone();
+                if let Some(words) = words {
+                    if words.mode != settings.words.mode || !words.valid() {
+                        return Err(Error::InvalidSettings);
+                    }
+                    settings.words = words;
+                }
                 self.hat
-                    .rebuild(&candidates, self.settings, allow_smaller_hat, rng)?;
+                    .rebuild(&candidates, &settings, allow_smaller_hat, rng)?;
+                self.settings = settings;
                 self.phase = if between_circles {
                     Phase::BetweenCircles
                 } else {
@@ -449,7 +471,7 @@ impl Game {
     }
 
     fn issue(&mut self, now: Instant) {
-        if let Some(card) = self.hat.draw(self.settings) {
+        if let Some(card) = self.hat.draw(&self.settings) {
             self.round.attempts.push(Attempt {
                 id: AttemptId(self.next_attempt),
                 card,
@@ -516,7 +538,7 @@ impl Game {
             (self.circle, next_position)
         };
         let next_pair = self.rotation.pair(next.0, next.1);
-        let available = self.hat.ensure_available(self.settings);
+        let available = self.hat.ensure_available(&self.settings);
         if self.finish_after_review {
             self.finish(FinishReason::TeacherStopped, !between_circles);
         } else if let Some(pair) = next_pair {

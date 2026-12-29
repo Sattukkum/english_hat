@@ -504,6 +504,7 @@ fn empty_hat_requires_explicit_refill_and_excludes_previously_removed_spelling()
         state.command(
             TEACHER,
             Command::RefillHat {
+                words: None,
                 candidates: vec![alias.clone()],
                 allow_smaller_hat: true,
             }
@@ -514,6 +515,7 @@ fn empty_hat_requires_explicit_refill_and_excludes_previously_removed_spelling()
         state.command(
             TEACHER,
             Command::RefillHat {
+                words: None,
                 candidates: vec![alias.clone(), Card::new("new", "Tea").unwrap()],
                 allow_smaller_hat: false,
             }
@@ -527,6 +529,7 @@ fn empty_hat_requires_explicit_refill_and_excludes_previously_removed_spelling()
         .command(
             TEACHER,
             Command::RefillHat {
+                words: None,
                 candidates: vec![alias, Card::new("new", "Tea").unwrap()],
                 allow_smaller_hat: true,
             },
@@ -567,14 +570,14 @@ fn pending_settings_apply_at_circle_boundary_and_exclude_committed_words() {
                 .command(
                     TEACHER,
                     Command::SetPendingSettings {
-                        settings: next_settings,
+                        settings: next_settings.clone(),
                         candidates: full_set.clone(),
                     },
                 )
                 .unwrap();
         }
-        assert_eq!(state.game().settings(), settings());
-        assert_eq!(state.game().pending_settings(), Some(next_settings));
+        assert_eq!(state.game().settings(), &settings());
+        assert_eq!(state.game().pending_settings(), Some(&next_settings));
         state
             .round(pair.explainer, RoundAction::Guess(first))
             .unwrap();
@@ -598,7 +601,7 @@ fn pending_settings_apply_at_circle_boundary_and_exclude_committed_words() {
             target: 10
         })
     );
-    assert_eq!(state.game().pending_settings(), Some(next_settings));
+    assert_eq!(state.game().pending_settings(), Some(&next_settings));
     state
         .command(
             TEACHER,
@@ -607,7 +610,7 @@ fn pending_settings_apply_at_circle_boundary_and_exclude_committed_words() {
             },
         )
         .unwrap();
-    assert_eq!(state.game().settings(), next_settings);
+    assert_eq!(state.game().settings(), &next_settings);
     assert_eq!(state.game().pending_settings(), None);
     assert_eq!(state.game().standings(), standings);
 
@@ -804,6 +807,7 @@ fn exhausted_hat_at_circle_boundary_keeps_the_next_circle_waiting_for_teacher() 
         .command(
             TEACHER,
             Command::RefillHat {
+                words: None,
                 candidates: words(13),
                 allow_smaller_hat: false,
             },
@@ -819,4 +823,56 @@ fn exhausted_hat_at_circle_boundary_keeps_the_next_circle_waiting_for_teacher() 
         )
         .unwrap();
     assert_eq!(state.game().phase(), Phase::AwaitingReady);
+}
+
+#[test]
+fn a_rebuilt_hat_keeps_the_metadata_of_previously_shown_cards() {
+    use crate::vocabulary::{CardDetails, Source};
+    let make = |translation: &str| {
+        Card::with_details(
+            "custom-word",
+            "reluctant",
+            Source::Custom,
+            CardDetails {
+                translation_ru: Some(translation.to_owned()),
+                ..CardDetails::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut state = GameTest::new(3, false, settings(), vec![make("первая редакция")]);
+    for round in 0..3 {
+        let pair = state.game().pair();
+        let attempt = state.start_round();
+        if round == 0 {
+            state
+                .command(
+                    TEACHER,
+                    Command::SetPendingSettings {
+                        settings: settings(),
+                        candidates: vec![make("новая редакция")],
+                    },
+                )
+                .unwrap();
+        }
+        state
+            .round(pair.explainer, RoundAction::Fail(attempt))
+            .unwrap();
+        state.confirm(0);
+    }
+
+    state
+        .command(
+            TEACHER,
+            Command::StartNextCircle {
+                allow_smaller_hat: true,
+            },
+        )
+        .unwrap();
+    state.start_round();
+    let attempt = state.session.current_attempt(TEACHER).unwrap();
+    assert_eq!(
+        attempt.card.details().translation_ru.as_deref(),
+        Some("первая редакция")
+    );
 }

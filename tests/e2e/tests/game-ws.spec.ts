@@ -165,7 +165,10 @@ test("два игрока завершают партию, а сервер со�
     const started = await first.state("active", countdown.revision);
     const firstCard = started.payload.private?.current_card;
     expect(firstCard).toBeDefined();
-    expect((await teacher.state("active", countdown.revision)).payload.private?.current_card).toEqual(firstCard);
+    expect(firstCard).not.toHaveProperty("details");
+    const teacherCard = (await teacher.state("active", countdown.revision)).payload.private?.current_card;
+    expect(teacherCard).toMatchObject(firstCard!);
+    expect(teacherCard).toHaveProperty("details.definition_en", null);
     const guesserStart = await second.state("active", countdown.revision);
     expect(guesserStart.payload.self.role).toBe("guesser");
     expect(guesserStart.payload.private).toBeUndefined();
@@ -212,7 +215,7 @@ test("два игрока завершают партию, а сервер со�
 
     await replacement.closeSocket();
     const paused = await teacher.state("paused", stillActive.revision);
-    expect(paused.payload.private?.current_card).toEqual(nextCard);
+    expect(paused.payload.private?.current_card).toMatchObject(nextCard!);
     expect(paused.payload.game.round_info.remaining_ms).toBeGreaterThan(0);
     expect((await teacher.request("resume_round", key, "error")).code).toBe("PAIR_OFFLINE");
 

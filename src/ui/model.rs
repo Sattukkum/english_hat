@@ -1,3 +1,4 @@
+use crate::vocabulary::{CardDetails, WordOptions};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -34,6 +35,7 @@ pub(super) struct Snapshot {
     pub(super) pending_settings: Option<Settings>,
     pub(super) teacher_participates: bool,
     pub(super) custom_card_count: usize,
+    pub(super) eligible_card_count: Option<usize>,
     pub(super) private: Option<Private>,
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     #[serde(skip)]
@@ -106,6 +108,8 @@ pub(super) struct Game {
     pub(super) finish_reason: Option<String>,
     #[serde(default)]
     pub(super) incomplete_circle: bool,
+    #[serde(default)]
+    pub(super) between_circles: bool,
 }
 
 impl Game {
@@ -165,7 +169,7 @@ pub(super) enum AllPairs {
     AllPairs,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Settings {
     pub(super) duration_sec: u64,
     pub(super) hat_size: u64,
@@ -173,6 +177,8 @@ pub(super) struct Settings {
     pub(super) refill_on_empty: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) circles: Option<Circles>,
+    #[serde(flatten)]
+    pub(super) words: WordOptions,
 }
 
 impl Default for Settings {
@@ -183,6 +189,7 @@ impl Default for Settings {
             return_unmatched: true,
             refill_on_empty: true,
             circles: None,
+            words: WordOptions::default(),
         }
     }
 }
@@ -198,6 +205,9 @@ pub(super) struct Private {
 pub(super) struct Card {
     pub(super) attempt_id: String,
     pub(super) word: String,
+    #[serde(default)]
+    pub(super) taboo_words: Vec<String>,
+    pub(super) details: Option<CardDetails>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -205,6 +215,7 @@ pub(super) struct Attempt {
     pub(super) attempt_id: String,
     pub(super) word: String,
     pub(super) guessed: bool,
+    pub(super) details: Option<CardDetails>,
 }
 
 #[derive(Clone, Deserialize)]

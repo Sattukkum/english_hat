@@ -1,4 +1,6 @@
 mod auth;
+mod dictionary;
+
 mod protocol;
 mod registry;
 mod room;

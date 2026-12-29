@@ -3,6 +3,7 @@
 pub mod app;
 #[cfg(any(feature = "ssr", feature = "hydrate"))]
 mod ui;
+pub mod vocabulary;
 
 #[cfg(feature = "hydrate")]
 #[wasm_bindgen::prelude::wasm_bindgen]

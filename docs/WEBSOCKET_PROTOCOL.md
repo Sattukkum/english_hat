@@ -1,6 +1,6 @@
 # WebSocket-протокол v1
 
-Игровой маршрут `/ws` реализует локальный режим Classic с карточками преподавателя. Встроенный словарь, CEFR, тематики, справочные поля и дополнительные режимы появятся на этапе словарей.
+Игровой маршрут `/ws` поддерживает Classic, Taboo, One Word, Idioms и Phrasal Verbs. Карточки берутся из встроенного словаря, списка преподавателя или обоих наборов.
 
 ## 1. Транспорт
 
@@ -75,16 +75,20 @@
 | edit_attempt | объясняющий/ведущий-наблюдатель | review | attempt_id, guessed: bool |
 | confirm_round | объясняющий/ведущий | review | expected_review_version |
 | start_next_circle | ведущий | between_circles | allow_smaller_hat: bool |
-| refill_hat | ведущий | hat_exhausted | allow_smaller_hat |
+| refill_hat | ведущий | hat_exhausted | allow_smaller_hat, необязательные фильтры settings |
 | finish_game | ведущий | любая игровая фаза | — |
 | return_to_lobby | ведущий | finished | — |
 | ping | любой | любая | client_time_ms |
 | get_review | объясняющий/ведущий-наблюдатель | review | offset, начиная с 0 |
 | get_report | член комнаты | finished | offset, начиная с 0 |
 
-Текущий `upsert_custom_cards` принимает `cards: [{"word":"ice cream"}]` и `replace`. При `replace: true` батч заменяет набор, при `false` добавляет или обновляет карточки по нормализованному написанию. Максимум 1 000 карточек в комнате, слово или выражение до 80 символов. Расширенный словарный формат описан в DICTIONARY. Для большого списка отправляйте несколько небольших батчей.
+`upsert_custom_cards` принимает `cards: [{"word":"ice cream"}]` и `replace`. Остальные поля [словарной схемы](DICTIONARY.md) можно передавать вместе со словом. ID карточек присваивает сервер. При `replace: true` батч заменяет набор, при `false` добавляет или обновляет карточки по нормализованному написанию. Комната вмещает 1 000 карточек преподавателя, длина слова ограничена 80 символами. Для большого списка отправляйте несколько небольших батчей.
 
-В `update_settings.payload.settings` принимаются `duration_sec` (15–120), `hat_size` (10–300), `return_unmatched`, `refill_on_empty` и, только в лобби, необязательное `circles` (`all_pairs` или число). Во время партии к `update_settings` и `upsert_custom_cards` добавляется `game_id`. Чтобы расширить набор, сначала отправьте `upsert_custom_cards`, затем `refill_hat` с параметром `allow_smaller_hat`. В `skip_unavailable_round` поддерживается причина `disconnected`. Протокол не предоставляет команду «пропустить слово».
+В `update_settings.payload.settings` принимаются `duration_sec` (15–120), `hat_size` (10–300), `return_unmatched`, `refill_on_empty` и, только в лобби, необязательное `circles` (`all_pairs` или число). Можно указать `mode` (`classic`, `taboo`, `one_word`, `idioms`, `phrasal_verbs`), `source` (`built_in`, `custom`, `combined`), списки `levels` и `topics`, а также `include_unleveled`. Если команда опускает эти поля, сервер сохраняет текущие значения. При смене источника без явного `include_unleveled` этот флаг включается только для `custom`. Во время партии к `update_settings` и `upsert_custom_cards` добавляется `game_id`.
+
+Пустую шляпу можно пополнить после добавления карточек или передать в `refill_hat.payload.settings` новые `source`, `levels`, `topics` и `include_unleveled`. Режим и таймер меняются на границе круга. Если шляпа опустела на границе круга, ведущий может применить отложенные настройки через `start_next_circle`.
+
+В `skip_unavailable_round` поддерживается причина `disconnected`. Отдельной команды пропуска слова нет.
 
 После edit_attempt сервер увеличивает review_version; confirm_round проверяет эту версию, чтобы устаревший экран не утвердил незамеченное изменение. Для стартов/применения настроек можно добавить expected_settings_version при необходимости; команды валидируются относительно актуальной фазы. Применение finish_game в активном раунде переводит его в review с причиной teacher_stop и флагом finish_after_review; в отсутствие выданных слов завершает сразу. В countdown слово ещё не выдавалось. Отмена/пропуск ходов — исключительные действия при техническом сбое (см. правила).
 
@@ -148,16 +152,20 @@
       "hat_size":100,
       "mode":"classic",
       "source":"custom",
+      "levels":["A1","A2","B1","B2","C1","C2"],
+      "include_unleveled":true,
+      "topics":[],
       "return_unmatched":true,
       "refill_on_empty":true,
       "circles":"all_pairs"
     },
-    "pending_settings":null
+    "pending_settings":null,
+    "eligible_card_count":null
   }
 }
 ```
 
-`self.role` принимает `explainer`, `guesser`, `observer` или `lobby`. `is_teacher` и принадлежность к `ordered_player_ids` определяют дополнительные возможности. `game` равен `null` в лобби, `round_info` равен `null` между кругами и на финале. Индексы круга и раунда начинаются с единицы. В `review` публично передаётся `round_info.review_version`. В `paused` передаются `pause_reason`, `paused_phase` и `remaining_ms`. В `countdown` дедлайн относится к отсчёту до показа слова.
+`self.role` принимает `explainer`, `guesser`, `observer` или `lobby`. `is_teacher` и принадлежность к `ordered_player_ids` определяют дополнительные возможности. `game` равен `null` в лобби, `round_info` равен `null` между кругами и на финале. Индексы круга и раунда начинаются с единицы. В `review` публично передаётся `round_info.review_version`. В `paused` передаются `pause_reason`, `paused_phase` и `remaining_ms`. В `countdown` дедлайн относится к отсчёту до показа слова. В лобби, на границе круга и при пустой шляпе `eligible_card_count` показывает число доступных уникальных карточек по сохранённым настройкам. В остальных фазах поле равно `null`.
 
 ### Приватное дополнение только для объясняющего
 
@@ -177,7 +185,7 @@
 
 taboo_words передаётся только в соответствующем режиме, иначе пуст. В countdown, awaiting_ready, между кругами нет current_card. На паузе активного раунда карточка остаётся доступна разрешённым ролям.
 
-### Планируемые словарные поля преподавателя-наблюдателя
+### Словарные поля преподавателя-наблюдателя
 
 ```json
 {
@@ -185,13 +193,16 @@ taboo_words передаётся только в соответствующем 
     "current_card": {
       "attempt_id":"a-2",
       "word":"Reluctant",
-      "level":"B2",
-      "part_of_speech":"adjective",
-      "translation_ru":"испытывающий нежелание",
-      "ipa":"/rɪˈlʌk.tənt/",
-      "definition_en":"Unwilling or hesitant to do something.",
-      "examples_en":["She was reluctant to share her opinion."],
-      "taboo_words":[]
+      "taboo_words":[],
+      "details": {
+        "level":"B2",
+        "kind":"word",
+        "part_of_speech":"adjective",
+        "translation_ru":"неохотно соглашающийся",
+        "ipa":"/rɪˈlʌk.tənt/",
+        "definition_en":"Hesitant about doing something because you would prefer to avoid it.",
+        "examples_en":["She was reluctant to speak at first."]
+      }
     }
   }
 }
@@ -199,7 +210,7 @@ taboo_words передаётся только в соответствующем 
 
 В `review` разрешённые роли получают первые 50 записей в `private.review_attempts` вида `{attempt_id, word, guessed}`. Если `private.review_next_offset` содержит число, следующую страницу можно запросить через `get_review`. Ответ `review` включает `review_version`, `items` и `next_offset`. Преподаватель-игрок в роли объясняющего получает обычную проекцию объясняющего. Для остальных ролей поля приватных карточек отсутствуют целиком.
 
-В `finished` снимок содержит рейтинг, причину окончания и `game.report_available`. `get_report` возвращает до 50 строк за запрос и `next_offset` для продолжения. Каждая строка содержит данные раунда и одну попытку либо `attempt: null` для хода без выдач. Отчёт доступен до команды `return_to_lobby`.
+В `finished` снимок содержит рейтинг, причину окончания и `game.report_available`. `get_report` возвращает до 10 строк за запрос и `next_offset` для продолжения. Каждая строка содержит данные раунда и одну попытку со словарными полями в `attempt.details` либо `attempt: null` для хода без выдач. Отчёт доступен до команды `return_to_lobby`.
 
 ## 5. Ошибки
 

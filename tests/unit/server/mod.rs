@@ -73,6 +73,7 @@ async fn a_full_writer_queue_disconnects_only_the_slow_member() {
         "Teacher",
         "create",
         teacher,
+        [].into(),
     )
     .unwrap_or_else(|error| panic!("{}", error.0));
     let (sender, receiver) = mpsc::channel(16);
@@ -168,4 +169,53 @@ async fn admission_budget_is_scoped_to_each_peer_and_resets() {
             .await
     );
     assert!(registry.admit(ip, now + Duration::from_secs(60)).await);
+}
+
+#[test]
+fn built_in_dictionary_word_values_are_unique() {
+    let dictionary: serde_json::Value =
+        serde_json::from_str(include_str!("../../../assets/dictionaries/pilot.json")).unwrap();
+    let cards = dictionary["cards"].as_array().unwrap();
+    let mut words = std::collections::HashSet::new();
+    for card in cards {
+        let word = card["word"].as_str().unwrap();
+        assert!(words.insert(word), "duplicate dictionary word: {word:?}");
+    }
+}
+
+#[test]
+fn built_in_dictionary_covers_every_level_and_mode_and_rejects_invalid_files() {
+    use english_hat::{
+        domain::eligible_card_count,
+        vocabulary::{Level, Mode, Source, Topic, WordOptions},
+    };
+    let cards = super::dictionary::built_in().unwrap();
+    for &level in Level::ALL {
+        for &mode in Mode::ALL {
+            let options = WordOptions {
+                mode,
+                source: Source::BuiltIn,
+                levels: vec![level],
+                include_unleveled: false,
+                topics: vec![],
+            };
+            assert!(
+                eligible_card_count(&cards, &options) > 0,
+                "{level:?} {mode:?}"
+            );
+        }
+    }
+    for &topic in Topic::ALL {
+        assert!(cards
+            .iter()
+            .any(|card| card.details().topics.contains(&topic)));
+    }
+    for invalid in [
+        r#"{"schema_version":2,"language":"en","cards":[{"id":"en-test","word":"test","level":"A1","kind":"word","topics":[]}]}"#,
+        r#"{"schema_version":1,"language":"en","cards":[{"id":"en-test","word":"test","kind":"word","topics":[]}]}"#,
+        r#"{"schema_version":1,"language":"en","cards":[{"id":"en-test","word":"test","level":"A1","kind":"word","topics":["missing"]}]}"#,
+        r#"{"schema_version":1,"language":"en","cards":[{"id":"en-test","word":"test","level":"A1","kind":"word","topics":[]},{"id":"en-test","word":"other","level":"A1","kind":"word","topics":[]}]}"#,
+    ] {
+        assert!(super::dictionary::load(invalid).is_err());
+    }
 }

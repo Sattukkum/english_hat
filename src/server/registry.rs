@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use english_hat::domain::PlayerId;
+use english_hat::domain::{Card, PlayerId};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 use super::{
@@ -18,7 +18,7 @@ const MAX_ROOMS: usize = 100;
 const ADMISSION_WINDOW: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Default)]
-pub(super) struct Registry(Arc<Mutex<RegistryState>>);
+pub(super) struct Registry(Arc<Mutex<RegistryState>>, Arc<[Card]>);
 
 #[derive(Default)]
 struct RegistryState {
@@ -38,6 +38,10 @@ pub(super) struct Binding {
 }
 
 impl Registry {
+    pub(super) fn new(dictionary: Arc<[Card]>) -> Self {
+        Self(Arc::default(), dictionary)
+    }
+
     pub(super) async fn admit(&self, ip: IpAddr, now: Instant) -> bool {
         let mut state = self.0.lock().await;
         state
@@ -142,7 +146,14 @@ impl Registry {
         let id = auth::session_id()?;
         let generation = link.generation;
         let (sender, receiver) = mpsc::channel(ROOM_QUEUE);
-        let room = Room::new(id.clone(), code.clone(), name, &request, link)?;
+        let room = Room::new(
+            id.clone(),
+            code.clone(),
+            name,
+            &request,
+            link,
+            self.1.clone(),
+        )?;
         state.rooms.insert(
             code,
             Entry {

@@ -1,9 +1,13 @@
 use leptos::prelude::*;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+use crate::vocabulary::{CardDetails, Kind, Level, Topic};
 
 use super::{
     client::Client,
     model::{AllPairs, Circles, Member, Phase, Settings},
+    vocabulary::{mode_title, topic_title, WordFields},
 };
 
 #[component]
@@ -15,11 +19,11 @@ pub(super) fn Lobby(client: Client) -> impl IntoView {
         client
             .view(|state| {
                 let players = state.lobby_players().count();
+                let count = state.eligible_card_count.unwrap_or_default();
                 players >= 2
-                    && state.custom_card_count > 0
+                    && count > 0
                     && !settings_dirty.get()
-                    && (state.custom_card_count >= state.settings.hat_size as usize
-                        || smaller.get())
+                    && (count >= state.settings.hat_size as usize || smaller.get())
             })
             .unwrap_or(false)
     };
@@ -53,10 +57,11 @@ pub(super) fn Lobby(client: Client) -> impl IntoView {
                         <Show when=move || client.view(|state| state.lobby_players().count() < 2).unwrap_or(false)>
                             <p class="hint">{client.text("At least two active players are needed.", "Нужно минимум два активных игрока.")}</p>
                         </Show>
-                        <Show when=move || client.view(|state| state.custom_card_count == 0).unwrap_or(false)>
-                            <p class="hint">{client.text("Add cards to the hat.", "Добавьте карточки в шляпу.")}</p>
+                        <EligibleCount client/>
+                        <Show when=move || client.view(|state| state.eligible_card_count == Some(0)).unwrap_or(false)>
+                            <p class="hint">{client.text("Add cards or adjust the saved filters.", "Добавьте карточки или измените сохранённые фильтры.")}</p>
                         </Show>
-                        <Show when=move || client.view(|state| state.custom_card_count > 0 && state.custom_card_count < state.settings.hat_size as usize).unwrap_or(false)>
+                        <Show when=move || client.view(|state| state.eligible_card_count.is_some_and(|count| count > 0 && count < state.settings.hat_size as usize)).unwrap_or(false)>
                             <label class="check"><input type="checkbox" prop:checked=move || smaller.get()
                                 on:change=move |e| smaller.set(event_target_checked(&e))/>{client.text("Start with fewer cards", "Начать с меньшим набором")}</label>
                         </Show>
@@ -70,6 +75,15 @@ pub(super) fn Lobby(client: Client) -> impl IntoView {
                     </section>
             </Show>
         </div>
+    }
+}
+
+#[component]
+pub(super) fn EligibleCount(client: Client) -> impl IntoView {
+    view! {
+        {move || client.view(|state| state.eligible_card_count).flatten().map(|count| {
+            view! { <p class="hint">{client.tr(format!("Eligible cards: {count}"), format!("Подходящих карточек: {count}"))}</p> }
+        })}
     }
 }
 
@@ -254,12 +268,25 @@ pub(super) fn SettingsEditor(
 ) -> impl IntoView {
     let effective = Memo::new(move |_| {
         client
-            .view(|state| state.pending_settings.unwrap_or(state.settings))
+            .view(|state| {
+                state
+                    .pending_settings
+                    .as_ref()
+                    .unwrap_or(&state.settings)
+                    .clone()
+            })
             .unwrap_or_default()
     });
     let draft = RwSignal::new(effective.get_untracked());
-    Effect::new(move |_| draft.set(effective.get()));
-    let dirty = move || draft.get() != effective.get();
+    let words = RwSignal::new(effective.get_untracked().words);
+    Effect::new(move |_| {
+        let settings = effective.get();
+        words.set(settings.words.clone());
+        draft.set(settings);
+    });
+    let dirty = move || {
+        draft.get() != effective.get() || words.with(|value| *value != effective.get().words)
+    };
     if let Some(signal) = dirty_state {
         Effect::new(move |_| signal.set(dirty()));
     }
@@ -271,7 +298,7 @@ pub(super) fn SettingsEditor(
 
     view! {
         <details class="surface settings-editor" open=lobby>
-            <summary><span>{client.text("Game settings", "Настройки партии")}</span><small>"Classic"</small></summary>
+            <summary><span>{client.text("Game settings", "Настройки партии")}</span><small>{move || words.with(|words| mode_title(words.mode))}</small></summary>
             <div class="settings-fields">
                 <div class="field-grid">
                     <label class="field"><span>{client.text("Round length (sec)", "Раунд, сек.")}</span>
@@ -297,6 +324,7 @@ pub(super) fn SettingsEditor(
                         </label>
                     </Show>
                 </div>
+                <WordFields client words/>
                 <label class="check">
                     <input type="checkbox" prop:checked=move || draft.get().return_unmatched
                         on:change=move |e| draft.update(|settings| settings.return_unmatched = event_target_checked(&e))/>
@@ -312,9 +340,14 @@ pub(super) fn SettingsEditor(
                 </Show>
                 <button type="button" class="button" disabled=move || client.blocked() || !dirty() on:click=move |_| {
                     let mut settings: Settings = draft.get_untracked();
+                    settings.words = words.get_untracked();
                     if !lobby { settings.circles = None; }
                     if !(15..=120).contains(&settings.duration_sec) || !(10..=300).contains(&settings.hat_size) {
                         client.fail("Round length must be 15–120 seconds and hat size must be 10–300.", "Длительность раунда должна быть от 15 до 120 секунд, размер шляпы — от 10 до 300.");
+                        return;
+                    }
+                    if !settings.words.valid() {
+                        client.fail("Select at least one level or include unlevelled cards from the host.", "Выберите хотя бы один уровень или включите карточки преподавателя без уровня.");
                         return;
                     }
                     let payload = json!({"settings": settings});
@@ -325,45 +358,99 @@ pub(super) fn SettingsEditor(
     }
 }
 
+#[derive(Deserialize, Serialize)]
+struct ImportedCard {
+    word: String,
+    #[serde(flatten)]
+    details: CardDetails,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CardImport {
+    List(Vec<ImportedCard>),
+    Dictionary {
+        schema_version: u8,
+        language: String,
+        cards: Vec<ImportedCard>,
+    },
+}
+
 #[component]
 pub(super) fn CardEditor(client: Client) -> impl IntoView {
     let words = RwSignal::new(String::new());
     let replace = RwSignal::new(false);
+    let json_mode = RwSignal::new(false);
+    let level = RwSignal::new(None::<Level>);
+    let topic = RwSignal::new(None::<Topic>);
+    let kind = RwSignal::new(Kind::Word);
     let save = move || {
         let source = words.get_untracked();
-        let mut cards = Vec::new();
-        for (index, word) in source.lines().enumerate() {
-            let word = word.trim();
-            if word.is_empty() {
-                continue;
+        let imported = json_mode.get_untracked();
+        let cards = if imported {
+            match serde_json::from_str::<CardImport>(&source) {
+                Ok(CardImport::List(cards)) => cards,
+                Ok(CardImport::Dictionary {
+                    schema_version: 1,
+                    language,
+                    cards,
+                }) if language == "en" => cards,
+                _ => {
+                    client.fail(
+                        "Use a JSON card array or a version 1 English dictionary.",
+                        "Вставьте массив JSON-карточек или английский словарь версии 1.",
+                    );
+                    return;
+                }
             }
-            if word.chars().count() > 80 || word.chars().any(char::is_control) {
+        } else {
+            source
+                .lines()
+                .filter_map(|line| {
+                    let word = line.trim();
+                    (!word.is_empty()).then(|| ImportedCard {
+                        word: word.to_owned(),
+                        details: CardDetails {
+                            level: level.get_untracked(),
+                            kind: kind.get_untracked(),
+                            topics: topic.get_untracked().into_iter().collect(),
+                            ..CardDetails::default()
+                        },
+                    })
+                })
+                .collect()
+        };
+        if cards.is_empty() || cards.len() > 1_000 {
+            client.fail(
+                "Add 1–1,000 words or phrases.",
+                "Добавьте от 1 до 1 000 слов или выражений.",
+            );
+            return;
+        }
+        let mut payload_cards = Vec::with_capacity(cards.len());
+        for (index, card) in cards.into_iter().enumerate() {
+            let word = card.word.trim();
+            let payload = json!(card);
+            if word.is_empty()
+                || word.chars().count() > 80
+                || word
+                    .chars()
+                    .any(|ch| ch.is_control() || matches!(ch, '<' | '>'))
+                || payload.to_string().len() > 4_500
+            {
                 client.fail(
-                    format!(
-                        "Line {} must have no more than 80 characters and no control characters.",
-                        index + 1
-                    ),
-                    format!(
-                        "Строка {} должна содержать не более 80 символов без управляющих знаков.",
-                        index + 1
-                    ),
+                    format!("Check the word and field lengths on card {}.", index + 1),
+                    format!("Проверьте слово и длину полей в карточке {}.", index + 1),
                 );
                 return;
             }
-            cards.push(json!({"word": word}));
-        }
-        if cards.is_empty() || cards.len() > 1_000 {
-            client.fail(
-                "Add 1–1,000 words or phrases, one per line.",
-                "Добавьте от 1 до 1 000 слов или выражений, по одному на строку.",
-            );
-            return;
+            payload_cards.push(payload);
         }
         let game = client.snapshot.with_untracked(|snapshot| {
             snapshot.as_ref()?.game.as_ref().map(|game| game.id.clone())
         });
-        let batches = cards
-            .chunks(100)
+        let batches = payload_cards
+            .chunks(if imported { 10 } else { 100 })
             .enumerate()
             .map(|(index, batch)| {
                 let mut payload =
@@ -383,15 +470,60 @@ pub(super) fn CardEditor(client: Client) -> impl IntoView {
                 <h2>{client.text("Host’s cards", "Карточки преподавателя")}</h2>
                 <span class="pill">{move || client.view(|state| state.custom_card_count).unwrap_or_default()}</span>
             </div>
-            <label class="field">
-                <span>{client.text("Words and phrases", "Список слов и выражений")}</span>
-                <textarea rows="4" spellcheck="false" placeholder="apple\ntake a break\nsunshine"
-                    prop:value=move || words.get() on:input=move |e| words.set(event_target_value(&e))/>
+            <label class="check">
+                <input type="checkbox" prop:checked=move || json_mode.get()
+                    on:change=move |event| json_mode.set(event_target_checked(&event))/>
+                {client.text("Import JSON", "Импорт JSON")}
             </label>
-            <p class="hint">{client.text("One word or phrase per line.", "По одному слову или выражению на строку.")}</p>
+            <label class="field">
+                <span>{move || if json_mode.get() { client.tr("JSON cards", "Карточки JSON") } else { client.tr("Words and phrases", "Список слов и выражений") }}</span>
+                <textarea rows="4" spellcheck="false" maxlength="1200000" placeholder=move || {
+                    if json_mode.get() { r#"[{"word":"apple","level":"A1","kind":"word","topics":["food"]}]"# }
+                    else { "apple\ntake a break\nsunshine" }
+                } prop:value=move || words.get() on:input=move |event| words.set(event_target_value(&event))/>
+            </label>
+            <Show when=move || !json_mode.get() fallback=move || view! {
+                <p class="hint">{client.text("Paste a card array or a version 1 dictionary. JSON supports translations, examples and Taboo clues.", "Вставьте массив карточек или словарь версии 1. В JSON можно указать переводы, примеры и запреты Taboo.")}</p>
+            }>
+                <p class="hint">{client.text("One word or phrase per line.", "По одному слову или выражению на строку.")}</p>
+                <div class="field-grid">
+                    <label class="field"><span>{client.text("Level", "Уровень")}</span>
+                        <select prop:value=move || level.get().map_or("", Level::key)
+                            on:change=move |event| level.set(Level::from_key(&event_target_value(&event)))>
+                            <option value="">{client.text("No level", "Без уровня")}</option>
+                            {Level::ALL.iter().map(|&value| view! { <option value=value.key()>{value.key()}</option> }).collect_view()}
+                        </select>
+                    </label>
+                    <label class="field"><span>{client.text("Card type", "Тип карточек")}</span>
+                        <select prop:value=move || kind.get().key()
+                            on:change=move |event| if let Some(value) = Kind::from_key(&event_target_value(&event)) { kind.set(value); }>
+                            <option value="word">{client.text("Word", "Слово")}</option>
+                            <option value="phrase">{client.text("Phrase", "Выражение")}</option>
+                            <option value="idiom">{client.text("Idiom", "Идиома")}</option>
+                            <option value="phrasal_verb">{client.text("Phrasal verb", "Фразовый глагол")}</option>
+                        </select>
+                    </label>
+                    <label class="field"><span>{client.text("Topic", "Тема")}</span>
+                        <select prop:value=move || topic.get().map_or("", Topic::key)
+                            on:change=move |event| topic.set(Topic::from_key(&event_target_value(&event)))>
+                            <option value="">{client.text("No topic", "Без темы")}</option>
+                            {Topic::ALL.iter().map(|&value| {
+                                let (en, ru) = topic_title(value);
+                                view! { <option value=value.key()>{client.text(en, ru)}</option> }
+                            }).collect_view()}
+                        </select>
+                    </label>
+                </div>
+                <Show when=move || words.with(|text| !text.trim().is_empty())>
+                    <p class="hint">{move || words.with(|text| {
+                        let count = text.lines().filter(|line| !line.trim().is_empty()).count();
+                        client.tr(format!("Cards in this list: {count}"), format!("Карточек в списке: {count}"))
+                    })}</p>
+                </Show>
+            </Show>
             <label class="check">
                 <input type="checkbox" prop:checked=move || replace.get()
-                    on:change=move |e| replace.set(event_target_checked(&e))/>
+                    on:change=move |event| replace.set(event_target_checked(&event))/>
                 {client.text("Replace the previous set", "Заменить прежний набор")}
             </label>
             <button type="button" class="button" disabled=move || client.blocked() || words.with(|text| text.trim().is_empty())

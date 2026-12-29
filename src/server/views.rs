@@ -1,7 +1,8 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use english_hat::domain::{
-    Attempt, EndReason, FinishReason, PauseReason, Phase, PlayerId, RoundRecord,
+use english_hat::{
+    domain::{Attempt, EndReason, FinishReason, PauseReason, Phase, PlayerId, RoundRecord},
+    vocabulary::Mode,
 };
 use serde_json::{json, Value};
 
@@ -11,6 +12,7 @@ use super::{
 };
 
 const PAGE: usize = 50;
+const REPORT_PAGE: usize = 10;
 
 pub(super) fn player_id(id: PlayerId) -> String {
     format!("p-{}", id.0)
@@ -47,7 +49,12 @@ fn finish_reason(reason: FinishReason) -> &'static str {
     }
 }
 
-pub(super) fn snapshot(room: &Room, viewer: PlayerId, now: Instant) -> Value {
+pub(super) fn snapshot(
+    room: &Room,
+    viewer: PlayerId,
+    now: Instant,
+    eligible_count: Option<usize>,
+) -> Value {
     let server_time = epoch_ms();
     let session = &room.session;
     let members = session
@@ -65,10 +72,11 @@ pub(super) fn snapshot(room: &Room, viewer: PlayerId, now: Instant) -> Value {
         "self": {"id": player_id(viewer), "role": "lobby", "is_teacher": is_teacher},
         "phase": "lobby",
         "game": null,
-        "settings": protocol::settings_json(room.settings, room.circles),
+        "settings": protocol::settings_json(&room.settings, room.circles),
         "pending_settings": null,
         "teacher_participates": room.teacher_plays,
-        "custom_card_count": room.cards.len()
+        "custom_card_count": room.cards.len(),
+        "eligible_card_count": eligible_count
     });
 
     if let Some(game) = session.game() {
@@ -178,10 +186,18 @@ pub(super) fn snapshot(room: &Room, viewer: PlayerId, now: Instant) -> Value {
             payload["game"]["between_circles"] = json!(between_circles);
         }
         if let Some(attempt) = session.current_attempt(viewer) {
+            let taboo = if game.settings().words.mode == Mode::Taboo {
+                attempt.card.details().taboo_words.as_slice()
+            } else {
+                &[]
+            };
             payload["private"]["current_card"] = json!({
                 "attempt_id": format!("a-{}", attempt.id.0),
-                "word": attempt.card.word(), "taboo_words": []
+                "word": attempt.card.word(), "taboo_words": taboo
             });
+            if is_teacher && !game.players().contains(&viewer) {
+                payload["private"]["current_card"]["details"] = glossary(attempt);
+            }
         }
         if let Some(attempts) = session.review_attempts(viewer) {
             payload["private"]["review_attempts"] = attempts
@@ -190,7 +206,7 @@ pub(super) fn snapshot(room: &Room, viewer: PlayerId, now: Instant) -> Value {
                 .map(attempt_json)
                 .collect::<Vec<_>>()
                 .into();
-            payload["private"]["review_next_offset"] = json!(next_offset(0, attempts.len()));
+            payload["private"]["review_next_offset"] = json!(next_offset(0, attempts.len(), PAGE));
         }
     }
     json!({"v": 1, "type": "snapshot", "revision": room.revision, "server_time_ms": server_time, "payload": payload})
@@ -200,8 +216,8 @@ fn attempt_json(attempt: &Attempt) -> Value {
     json!({"attempt_id": format!("a-{}", attempt.id.0), "word": attempt.card.word(), "guessed": attempt.guessed})
 }
 
-fn next_offset(offset: usize, count: usize) -> Option<usize> {
-    let next = offset.saturating_add(PAGE);
+fn next_offset(offset: usize, count: usize, page_size: usize) -> Option<usize> {
+    let next = offset.saturating_add(page_size);
     (next < count).then_some(next)
 }
 
@@ -227,7 +243,7 @@ pub(super) fn review_page(
         "payload": {
             "game_id": data.round.game_id, "round_id": data.round.round_id, "review_version": version,
             "items": attempts.iter().skip(data.offset).take(PAGE).map(attempt_json).collect::<Vec<_>>(),
-            "next_offset": next_offset(data.offset, attempts.len())
+            "next_offset": next_offset(data.offset, attempts.len(), PAGE)
         }
     }))
 }
@@ -262,12 +278,12 @@ pub(super) fn report_page(
             )
         })
         .skip(data.offset)
-        .take(PAGE)
+        .take(REPORT_PAGE)
         .map(|(record, attempt)| report_row(record, attempt))
         .collect::<Vec<_>>();
     Ok(json!({
         "v": 1, "type": "report", "request_id": request, "revision": room.revision,
-        "payload": {"game_id": data.game_id, "items": items, "next_offset": next_offset(data.offset, total)}
+        "payload": {"game_id": data.game_id, "items": items, "next_offset": next_offset(data.offset, total, REPORT_PAGE)}
     }))
 }
 
@@ -276,6 +292,19 @@ fn report_row(round: &RoundRecord, attempt: Option<&Attempt>) -> Value {
         "round_id": format!("r-{}", round.id.0), "circle": round.circle + 1, "round": round.round + 1,
         "explainer_id": player_id(round.pair.explainer), "guesser_id": player_id(round.pair.guesser),
         "end_reason": end_reason(round.reason), "round_points": round.points,
-        "attempt": attempt.map(attempt_json)
+        "attempt": attempt.map(|attempt| {
+            let mut value = attempt_json(attempt);
+            value["details"] = glossary(attempt);
+            value
+        })
+    })
+}
+
+fn glossary(attempt: &Attempt) -> Value {
+    let details = attempt.card.details();
+    json!({
+        "level": details.level, "kind": details.kind, "part_of_speech": details.part_of_speech,
+        "ipa": details.ipa, "translation_ru": details.translation_ru,
+        "definition_en": details.definition_en, "examples_en": details.examples_en
     })
 }

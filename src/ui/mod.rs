@@ -3,6 +3,7 @@ mod lobby;
 mod model;
 mod play;
 mod report;
+mod vocabulary;
 
 use leptos::prelude::*;
 use serde_json::json;

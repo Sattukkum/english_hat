@@ -3,8 +3,9 @@ use serde_json::json;
 
 use super::{
     client::Client,
-    lobby::{CardEditor, Members, SettingsEditor},
+    lobby::{CardEditor, EligibleCount, Members, SettingsEditor},
     model::{outcome, Attempt, Phase, Role},
+    vocabulary::{mode_rule, mode_title, Glossary, WordFields},
 };
 
 #[component]
@@ -142,6 +143,11 @@ fn RoundPanel(client: Client) -> impl IntoView {
             })
             .flatten()
     };
+    let mode = move || {
+        client
+            .view(|state| state.settings.words.mode)
+            .unwrap_or(crate::vocabulary::Mode::Classic)
+    };
     let submit_card = move |kind| {
         if let Some(id) = client
             .view(|state| {
@@ -164,6 +170,7 @@ fn RoundPanel(client: Client) -> impl IntoView {
         <section class="surface round-panel">
             <div class="round-top">
                 <span class="pill role-pill">{role_label}</span>
+                <span class="pill">{move || mode_title(mode())}</span>
                 <span class="hint">{client.text("In the hat: ", "В шляпе ")}{move || client.view(|state| state.game.as_ref().map(|game| game.hat_remaining)).flatten().unwrap_or_default()}</span>
             </div>
             <div class="versus">
@@ -217,6 +224,18 @@ fn RoundPanel(client: Client) -> impl IntoView {
                                 <small>{client.text("Current word", "Текущее слово")}</small>
                                 <strong lang="en" data-testid="current-word">{move || word().unwrap_or_default()}</strong>
                             </div>
+                            {move || client.view(|state| {
+                                let card = state.private.as_ref()?.current_card.as_ref()?;
+                                (!card.taboo_words.is_empty()).then(|| card.taboo_words.clone())
+                            }).flatten().map(|words| view! {
+                                <div class="taboo-panel">
+                                    <strong>{client.text("Forbidden words", "Запрещённые слова")}</strong>
+                                    <ul class="taboo-list" lang="en">{words.into_iter().map(|word| view! { <li class="pill">{word}</li> }).collect_view()}</ul>
+                                </div>
+                            })}
+                            {move || client.view(|state| state.private.as_ref()?.current_card.as_ref()?.details.clone()).flatten().map(|details| view! {
+                                <details class="rules"><summary>{client.text("Word notes", "Справка о слове")}</summary><Glossary client details/></details>
+                            })}
                         </Show>
                         <Show when=move || role.get() == Some(Role::Explainer) && phase.get() == Some(Phase::Active) && word().is_some()>
                             <div class="round-actions">
@@ -237,6 +256,7 @@ fn RoundPanel(client: Client) -> impl IntoView {
                     _ => ().into_any(),
                 }}
             </div>
+            <p class="hint">{move || { let (en, ru) = mode_rule(mode()); client.tr(en, ru) }}</p>
             <footer class="round-footer">
                 <span>{move || client.view(|state| state.game.as_ref()?.round_info.as_ref().map(|round| {
                     client.tr(format!("Guessed {} of {}", round.guessed_count, round.shown_count), format!("Отгадано {} из {}", round.guessed_count, round.shown_count))
@@ -293,6 +313,27 @@ fn Intermission(client: Client) -> impl IntoView {
     let smaller = RwSignal::new(false);
     let empty = move || client.phase() == Some(Phase::HatExhausted);
     let teacher = move || client.view(|state| state.me.is_teacher).unwrap_or_default();
+    let next_circle = move || {
+        client
+            .view(|state| {
+                state.phase == Phase::BetweenCircles
+                    || state.game.as_ref().is_some_and(|game| game.between_circles)
+            })
+            .unwrap_or(false)
+    };
+    let pending = move || {
+        client
+            .view(|state| state.pending_settings.is_some())
+            .unwrap_or(false)
+    };
+    let refill = move || empty() && !(next_circle() && pending());
+    let effective = Memo::new(move |_| {
+        client
+            .view(|state| state.settings.words.clone())
+            .unwrap_or_default()
+    });
+    let words = RwSignal::new(effective.get_untracked());
+    Effect::new(move |_| words.set(effective.get()));
     view! {
         <section class="surface intermission">
             <h2>{move || if empty() { client.tr("More words needed", "Нужны новые слова") } else { client.tr("Next pair", "Следующая пара") }}</h2>
@@ -309,16 +350,27 @@ fn Intermission(client: Client) -> impl IntoView {
                 <p class="hint">{client.text("Settings saved for the next circle.", "Настройки на следующий круг сохранены.")}</p>
             </Show>
             <Show when=teacher>
+                <EligibleCount client/>
+                <Show when=refill><WordFields client words show_mode=false/></Show>
                 <label class="check"><input type="checkbox" prop:checked=move || smaller.get()
                     on:change=move |event| smaller.set(event_target_checked(&event))/>{client.text("Continue with fewer cards if needed", "Продолжить с меньшим набором, если слов не хватит")}</label>
-                <button type="button" class="button primary" disabled=move || client.blocked()
-                    on:click=move |_| client.game_command(if empty() { "refill_hat" } else { "start_next_circle" },
-                        json!({"allow_smaller_hat": smaller.get_untracked()}))>
-                    {move || if empty() { client.tr("Refill the hat", "Пополнить шляпу") } else { client.tr("Start next circle", "Начать следующий круг") }}
+                <button type="button" class="button primary" disabled=move || client.blocked() || (refill() && !words.with(|options| options.valid()))
+                    on:click=move |_| {
+                        let mut payload = json!({"allow_smaller_hat": smaller.get_untracked()});
+                        if refill() {
+                            let values = words.get_untracked();
+                            payload["settings"] = json!({"source": values.source, "levels": values.levels,
+                                "include_unleveled": values.include_unleveled, "topics": values.topics});
+                            client.game_command("refill_hat", payload);
+                        } else {
+                            client.game_command("start_next_circle", payload);
+                        }
+                    }>
+                    {move || if refill() { client.tr("Refill the hat", "Пополнить шляпу") } else { client.tr("Start next circle", "Начать следующий круг") }}
                 </button>
             </Show>
         </section>
-        <Show when=move || teacher() && !empty()><SettingsEditor client/></Show>
+        <Show when=move || teacher() && next_circle()><SettingsEditor client/></Show>
         <Show when=teacher><CardEditor client/></Show>
     }
 }

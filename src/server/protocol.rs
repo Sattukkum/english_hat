@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use english_hat::domain::{self, CircleCount, Settings};
+use english_hat::vocabulary::{CardDetails, Level, Mode, Source, Topic, WordOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -128,7 +129,7 @@ pub(super) enum Input {
     EditAttempt(Edit),
     ConfirmRound(Confirm),
     StartNextCircle(Next),
-    RefillHat(Next),
+    RefillHat(Refill),
     FinishGame(GameKey),
     ReturnToLobby(GameKey),
     GetReview(ReviewPage),
@@ -183,6 +184,8 @@ pub(super) struct Upsert {
 #[derive(Deserialize)]
 pub(super) struct CardInput {
     pub(super) word: String,
+    #[serde(flatten)]
+    pub(super) details: CardDetails,
 }
 #[derive(Deserialize)]
 pub(super) struct Start {
@@ -227,6 +230,33 @@ pub(super) struct Next {
     pub(super) allow_smaller_hat: bool,
 }
 #[derive(Deserialize)]
+pub(super) struct Refill {
+    #[serde(flatten)]
+    pub(super) next: Next,
+    pub(super) settings: Option<RefillSettings>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RefillSettings {
+    pub(super) source: Source,
+    pub(super) levels: Vec<Level>,
+    pub(super) include_unleveled: bool,
+    pub(super) topics: Vec<Topic>,
+}
+
+impl RefillSettings {
+    pub(super) fn words(self, mode: Mode) -> WordOptions {
+        WordOptions {
+            mode,
+            source: self.source,
+            levels: self.levels,
+            include_unleveled: self.include_unleveled,
+            topics: self.topics,
+        }
+    }
+}
+#[derive(Deserialize)]
 pub(super) struct ReviewPage {
     #[serde(flatten)]
     pub(super) round: RoundKey,
@@ -260,7 +290,7 @@ impl From<Circles> for CircleCount {
     }
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SettingsInput {
     pub(super) duration_sec: u64,
@@ -268,13 +298,34 @@ pub(super) struct SettingsInput {
     pub(super) return_unmatched: bool,
     pub(super) refill_on_empty: bool,
     pub(super) circles: Option<Circles>,
+    mode: Option<Mode>,
+    source: Option<Source>,
+    levels: Option<Vec<Level>>,
+    include_unleveled: Option<bool>,
+    topics: Option<Vec<Topic>>,
 }
 
 impl SettingsInput {
-    pub(super) fn domain(self) -> Result<Settings> {
+    pub(super) fn domain(self, current: &WordOptions) -> Result<Settings> {
+        let words = WordOptions {
+            mode: self.mode.unwrap_or(current.mode),
+            source: self.source.unwrap_or(current.source),
+            levels: self.levels.unwrap_or_else(|| current.levels.clone()),
+            include_unleveled: self.include_unleveled.unwrap_or_else(|| {
+                self.source.map_or(current.include_unleveled, |source| {
+                    if source == current.source {
+                        current.include_unleveled
+                    } else {
+                        source == Source::Custom
+                    }
+                })
+            }),
+            topics: self.topics.unwrap_or_else(|| current.topics.clone()),
+        };
         if !(15..=120).contains(&self.duration_sec)
             || !(10..=300).contains(&self.hat_size)
             || matches!(self.circles, Some(Circles::Fixed(0 | 20..)))
+            || !words.valid()
         {
             return Err(domain::Error::InvalidSettings.into());
         }
@@ -283,11 +334,12 @@ impl SettingsInput {
             hat_size: self.hat_size,
             return_unanswered: self.return_unmatched,
             refill: self.refill_on_empty,
+            words,
         })
     }
 }
 
-pub(super) fn settings_json(settings: Settings, circles: CircleCount) -> Value {
+pub(super) fn settings_json(settings: &Settings, circles: CircleCount) -> Value {
     let circles = match circles {
         CircleCount::AllPairs => json!("all_pairs"),
         CircleCount::Fixed(count) => json!(count),
@@ -298,8 +350,11 @@ pub(super) fn settings_json(settings: Settings, circles: CircleCount) -> Value {
         "return_unmatched": settings.return_unanswered,
         "refill_on_empty": settings.refill,
         "circles": circles,
-        "mode": "classic",
-        "source": "custom"
+        "mode": settings.words.mode,
+        "source": settings.words.source,
+        "levels": settings.words.levels,
+        "include_unleveled": settings.words.include_unleveled,
+        "topics": settings.words.topics
     })
 }
 

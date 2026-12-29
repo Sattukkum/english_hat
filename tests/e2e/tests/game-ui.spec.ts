@@ -211,3 +211,78 @@ test("двое игроков заканчивают партию под упр�
     await Promise.all(contexts.map((context) => context.close()));
   }
 });
+
+test("встроенный словарь, Taboo и смена режима между кругами сохраняют очки и приватность", async ({ page, browser }) => {
+  test.setTimeout(75_000);
+  const code = await hostRoom(page, "Ведущая");
+  const contexts = await Promise.all(Array.from({ length: 3 }, () => browser.newContext()));
+  try {
+    const players = await Promise.all(contexts.map((context) => context.newPage()));
+    await Promise.all(players.map((player) => player.goto(page.url())));
+    for (const [index, player] of players.entries()) await joinRoom(player, "Игрок " + (index + 1), code);
+
+    await page.getByLabel("Импорт JSON").check();
+    await page.getByLabel("Карточки JSON").fill(JSON.stringify([{
+      word: "lantern", level: "B1", kind: "word", topics: ["travel"],
+      definition_en: "A light with a cover that you can carry.",
+    }]));
+    await page.getByRole("button", { name: "Сохранить список" }).click();
+    await expect(page.locator(".card-editor .pill")).toHaveText("1");
+
+    const editor = page.locator(".settings-editor");
+    await editor.getByLabel("Режим", { exact: true }).selectOption("taboo");
+    await editor.getByLabel("Источник слов").selectOption("built_in");
+    await editor.getByLabel("Раунд, сек.").fill("15");
+    await editor.getByLabel("Размер шляпы").fill("10");
+    for (const level of ["B1", "B2", "C1", "C2"]) await editor.getByLabel(level, { exact: true }).uncheck();
+    await editor.getByRole("button", { name: "Сохранить настройки" }).click();
+    await expect(page.getByText("Подходящих карточек: 8")).toBeVisible();
+    await page.getByLabel("Начать с меньшим набором").check();
+    await page.getByRole("button", { name: "Начать игру", exact: true }).click();
+
+    for (const [index, explainer] of players.entries()) {
+      await round(explainer, index + 1);
+      await explainer.getByRole("button", { name: "Готов", exact: true }).click();
+      await expect(explainer.getByTestId("current-word")).toBeVisible();
+      await expect(explainer.locator(".taboo-list > li")).toHaveCount(3);
+      if (index === 0) {
+        const guesser = players[1];
+        await expect(guesser.getByTestId("current-word")).toHaveCount(0);
+        await expect(guesser.locator(".taboo-list")).toHaveCount(0);
+        await expect(explainer.getByText("Справка о слове", { exact: true })).toHaveCount(0);
+        await page.getByText("Справка о слове", { exact: true }).click();
+        await expect(page.getByText("Определение", { exact: true })).toBeVisible();
+        await explainer.getByRole("button", { name: "Отгадано", exact: true }).click();
+        await expect(explainer.getByText("Отгадано 1 из 2")).toBeVisible();
+      }
+      await explainer.getByRole("button", { name: "Провал", exact: true }).click();
+      await page.getByRole("button", { name: "Подтвердить результаты" }).click();
+    }
+
+    await expect(page.getByRole("heading", { name: "Перерыв между кругами" })).toBeVisible();
+    await editor.getByText("Настройки партии", { exact: true }).click();
+    await editor.getByLabel("Режим", { exact: true }).selectOption("idioms");
+    await editor.getByLabel("A2", { exact: true }).uncheck();
+    await editor.getByText(/^Темы/).click();
+    await editor.getByLabel("Еда и готовка", { exact: true }).check();
+    await editor.getByRole("button", { name: "Сохранить настройки" }).click();
+    await expect(page.getByText("Подходящих карточек: 1")).toBeVisible();
+    await page.getByLabel("Продолжить с меньшим набором, если слов не хватит").check();
+    await page.getByRole("button", { name: "Начать следующий круг" }).click();
+
+    await players[0].getByRole("button", { name: "Готов", exact: true }).click();
+    await expect(players[0].getByTestId("current-word")).toHaveText("a piece of cake");
+    await expect(players[0].locator(".taboo-list")).toHaveCount(0);
+    await players[0].getByRole("button", { name: "Провал", exact: true }).click();
+    await page.getByRole("button", { name: "Подтвердить результаты" }).click();
+    await page.getByRole("button", { name: "Завершить партию" }).click();
+    await page.getByRole("button", { name: "Подтвердить", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Итоги партии" })).toBeVisible();
+    await expect(page.locator(".score-list > li").filter({ hasText: "Игрок 1" }).locator("strong")).toHaveText("1");
+    const idiom = page.locator(".report-list > li").filter({ hasText: "a piece of cake" });
+    await idiom.getByText("a piece of cake", { exact: true }).click();
+    await expect(idiom.getByText("Something that is very easy to do.", { exact: true })).toBeVisible();
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});

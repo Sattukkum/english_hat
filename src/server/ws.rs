@@ -1,5 +1,4 @@
 use std::{
-    env,
     net::SocketAddr,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -27,6 +26,7 @@ use tokio::{
 use crate::origin::AllowedOrigins;
 
 use super::{
+    dictionary,
     protocol::{Envelope, Input, BUSY, INVALID, UNAUTHORIZED},
     registry::{Binding, Registry},
     room::{CloseCause, PeerLink, RoomEvent},
@@ -41,9 +41,9 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     addr: SocketAddr,
-) -> Result<Router<S>, env::VarError> {
+) -> Result<Router<S>, Box<dyn std::error::Error>> {
     let origins = Arc::new(AllowedOrigins::from_env("ENGLISH_HAT_ORIGIN", addr)?);
-    let registry = Registry::default();
+    let registry = Registry::new(dictionary::built_in()?);
     let sockets = Arc::new(Semaphore::new(256));
     let generations = Arc::new(AtomicU64::new(1));
 

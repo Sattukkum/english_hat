@@ -3,9 +3,12 @@ use std::collections::BTreeMap;
 use leptos::prelude::*;
 use serde_json::json;
 
+use crate::vocabulary::CardDetails;
+
 use super::{
     client::Client,
     model::{outcome, ReportRow, Snapshot},
+    vocabulary::Glossary,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,6 +23,7 @@ struct WordGroup {
     guessed: usize,
     missed: usize,
     attempts: Vec<String>,
+    details: CardDetails,
 }
 
 fn group_words(
@@ -44,6 +48,7 @@ fn group_words(
             guessed: 0,
             missed: 0,
             attempts: Vec::new(),
+            details: attempt.details.clone().unwrap_or_default(),
         });
         let status = if row.end_reason == "cancelled" {
             client.tr("Round cancelled", "Раунд отменён")
@@ -150,6 +155,7 @@ pub(super) fn FinalReport(client: Client) -> impl IntoView {
                                         <strong lang="en">{group.word}</strong>
                                         <span class="hint">{client.tr(format!("{} guessed / {} not guessed", group.guessed, group.missed), format!("{} отгадано / {} не отгадано", group.guessed, group.missed))}</span>
                                     </summary>
+                                    <Glossary client details=group.details/>
                                     <ul>{attempts.into_iter().map(|attempt| view! { <li>{attempt}</li> }).collect_view()}</ul>
                                 </details></li>
                             }

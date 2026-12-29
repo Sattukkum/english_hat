@@ -243,6 +243,15 @@ ul, ol { padding: 0; margin: 0; }
 .settings-fields { margin-top: 13px; }
 .settings-fields > .button, .card-editor > .button, .intermission > .button { justify-self: start; }
 .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr)); gap: 12px; }
+.word-filters { margin: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.word-filters legend, .topic-filters summary { color: var(--primary); font-size: .9rem; font-weight: 650; }
+.filter-options, .taboo-list { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.taboo-panel { padding: 10px 13px; border: 1px solid var(--line); border-radius: 10px; }
+.taboo-list { list-style: none; gap: 6px; margin-top: 6px; }
+.glossary { display: grid; grid-template-columns: minmax(75px, auto) minmax(0, 1fr); gap: 5px 12px; margin: 9px 0; font-size: .88rem; }
+.glossary dt { color: var(--muted); }
+.glossary dd { margin: 0; overflow-wrap: anywhere; }
+.glossary dd ul { list-style-position: inside; margin: 0; padding: 0; }
 .round-panel { display: grid; gap: 17px; }
 .round-top, .round-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .versus { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; }

@@ -8,7 +8,7 @@ mod session;
 mod settings;
 
 pub use game::{Command, FinishReason, Game, Phase, Standing, TimerKind};
-pub use hat::Card;
+pub use hat::{eligible_card_count, normalize_word, Card};
 pub use pairing::{CircleCount, Pair, Rotation};
 pub use round::{Attempt, AttemptId, EndReason, PauseReason, RoundAction, RoundId, RoundRecord};
 pub use session::{Player, Session, StartGame};

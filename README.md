@@ -8,7 +8,7 @@ The game runs in a standalone browser tab. Embedding it in a Holst board is plan
 
 ## Current status
 
-You can play a complete local game of Classic with a word list supplied by the host. Built-in dictionaries, additional modes, and testing on a live Holst board are planned.
+All five game modes are playable locally with the built-in pilot dictionary, the host’s cards, or both. The pilot contains 336 cards across A1–C2, including words, phrases, phrasal verbs, and idioms. Classroom review and testing on a live Holst board are pending.
 
 ## MVP goals
 
@@ -54,7 +54,7 @@ cargo leptos build --lib-cargo-args=--locked --bin-cargo-args=--locked
 
 1. Open `http://localhost:3000/` or `http://127.0.0.1:3000/`. English is the default. Select **RU** to switch to Russian or **EN** to switch back. The browser saves your preference.
 2. Create a room and share its code. Players join from separate tabs or browsers.
-3. Add one English word or phrase per line, save the list, and select **Start game**. For a short list, confirm that you want to play with fewer cards.
+3. Choose a mode and word source in **Game settings**. Select **Built-in dictionary** to use the pilot set. To use your own cards, add one word or phrase per line or import a JSON list. Save your settings and select **Start game**. For a short list, confirm that you want to play with fewer cards.
 
 Reloading a tab restores your place through `sessionStorage` when available. You can also save recovery details under **Room menu** → **Recovery details**. Keep them separate from the room code. To restore your place manually, select **I have recovery details** on the start screen.
 
@@ -80,7 +80,7 @@ Open `/probe` inside Holst and in a separate tab or on a second board. Send a sa
 
 ## License
 
-The project’s code and original assets are released under the [Unlicense](LICENSE). English Hat is based on the [Leptos/Axum starter template](https://github.com/leptos-rs/start-axum). Third-party dependencies retain their own licenses.
+The project’s code and original assets are released under the [Unlicense](LICENSE). English Hat is based on the [Leptos/Axum starter template](https://github.com/leptos-rs/start-axum). Third-party dependencies retain their own licenses. Cards based on Octanove and Wiktionary are shared under CC BY-SA 4.0. [Dictionary credits and terms](docs/DICTIONARY.md#атрибуция-пилотного-набора)
 
 ## Artwork
 
@@ -103,7 +103,7 @@ English Hat (рабочее название) — многопользовате
 
 ## Текущий статус
 
-Локально можно провести полную партию в режиме Classic с карточками ведущего. Встроенные словари, остальные режимы и проверка на живой доске Holst запланированы.
+Локально доступны все пять режимов. В шляпу можно включить встроенный пилотный словарь, карточки ведущего или оба источника. В пилотном наборе 336 карточек уровней A1–C2, включая слова, фразы, фразовые глаголы и идиомы. Педагогическая вычитка и проверка на живой доске Holst ещё впереди.
 
 ## Цели MVP
 
@@ -149,7 +149,7 @@ cargo leptos build --lib-cargo-args=--locked --bin-cargo-args=--locked
 ./target/debug/english_hat
 ```
 
-Откройте `http://127.0.0.1:3000/` или `http://localhost:3000/`. Интерфейс по умолчанию на английском. Кнопка **RU** в шапке включает русский, кнопка **EN** возвращает английский. Выбор сохраняется в браузере. Ведущий создаёт комнату и делится кодом. Игроки вводят код в независимых вкладках или браузерных контекстах. Ведущий добавляет английские слова по одному на строку, сохраняет список и нажимает **Start game** («Начать игру»). Для короткого набора подтвердите старт с меньшим числом карточек. Локально доступен режим Classic с карточками преподавателя.
+Откройте `http://127.0.0.1:3000/` или `http://localhost:3000/`. Интерфейс по умолчанию на английском. Кнопка **RU** в шапке включает русский, кнопка **EN** возвращает английский. Выбор сохраняется в браузере. Ведущий создаёт комнату и делится кодом. Игроки вводят код в независимых вкладках или браузерных контекстах. В настройках ведущий выбирает режим и источник слов. Для пилотного набора выберите **Built-in dictionary** («Встроенный словарь»). Свои слова можно добавить по одному на строку или импортировать из JSON. Сохраните настройки и нажмите **Start game** («Начать игру»). Для короткого набора подтвердите старт с меньшим числом карточек.
 
 При перезагрузке вкладка восстанавливает своё место через `sessionStorage`. Если хранилище недоступно, откройте **Room menu** → **Recovery details** («Меню комнаты» → «Данные восстановления») и сохраните их отдельно от кода комнаты. На стартовой странице нажмите **I have recovery details** («Есть данные восстановления») и вставьте сохранённый текст.
 
@@ -172,7 +172,7 @@ npx playwright test --project=chromium
 
 ## Игровые комнаты
 
-Интерфейс Leptos подключается к игровому маршруту `/ws` по [протоколу](docs/WEBSOCKET_PROTOCOL.md). На стенде с HTTPS задайте `ENGLISH_HAT_ORIGIN` равным публичному origin приложения и проксируйте Upgrade на `/ws`. Встроенный словарь, образовательные режимы и проверка на живой доске Holst запланированы отдельно.
+Интерфейс Leptos подключается к игровому маршруту `/ws` по [протоколу](docs/WEBSOCKET_PROTOCOL.md). На стенде с HTTPS задайте `ENGLISH_HAT_ORIGIN` равным публичному origin приложения и проксируйте Upgrade на `/ws`.
 
 <details>
 <summary>Иллюстрация стартового экрана</summary>
@@ -183,4 +183,4 @@ npx playwright test --project=chromium
 
 ## Лицензия
 
-Код и оригинальные материалы проекта распространяются по [Unlicense](LICENSE). Проект создан на основе [шаблона Leptos/Axum](https://github.com/leptos-rs/start-axum). У сторонних зависимостей свои лицензии.
+Код и оригинальные материалы проекта распространяются по [Unlicense](LICENSE). Проект создан на основе [шаблона Leptos/Axum](https://github.com/leptos-rs/start-axum). У сторонних зависимостей свои лицензии. Карточки на основе Octanove и Wiktionary распространяются на условиях CC BY-SA 4.0. [Атрибуция и условия использования словарей](docs/DICTIONARY.md#атрибуция-пилотного-набора)

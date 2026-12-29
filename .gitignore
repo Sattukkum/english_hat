@@ -4,6 +4,10 @@ debug/
 node_modules/
 **/*.rs.bk
 *.pdb
+__pycache__/
+
+# Generated dictionary imports and upstream cache
+/data/dictionary-import/
 
 # Local configuration and credentials
 .env

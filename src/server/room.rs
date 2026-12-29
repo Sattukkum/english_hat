@@ -1,10 +1,15 @@
 use std::{
     collections::{HashMap, VecDeque},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
-use english_hat::domain::{
-    self, Card, CircleCount, Command, Phase, PlayerId, RoundAction, Session, Settings, StartGame,
+use english_hat::{
+    domain::{
+        self, Card, CircleCount, Command, Phase, PlayerId, RoundAction, Session, Settings,
+        StartGame,
+    },
+    vocabulary::Source,
 };
 use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
 use serde_json::{json, Value};
@@ -83,6 +88,7 @@ pub(super) struct Room {
     pub(super) circles: CircleCount,
     pub(super) teacher_plays: bool,
     pub(super) cards: Vec<Card>,
+    dictionary: Arc<[Card]>,
     peers: HashMap<PlayerId, Member>,
     next_player: u64,
     next_card: u64,
@@ -98,6 +104,7 @@ impl Room {
         name: &str,
         request: &str,
         link: PeerLink,
+        dictionary: Arc<[Card]>,
     ) -> Result<Self> {
         let name = validate_name(name)?;
         let session = Session::new(PREFIX_TEACHER, name)?;
@@ -111,6 +118,7 @@ impl Room {
             circles: CircleCount::AllPairs,
             teacher_plays: false,
             cards: Vec::new(),
+            dictionary,
             peers: HashMap::new(),
             next_player: 1,
             next_card: 1,
@@ -130,6 +138,40 @@ impl Room {
             },
         );
         Ok(room)
+    }
+
+    fn candidates(&self, custom: &[Card]) -> Vec<Card> {
+        custom
+            .iter()
+            .chain(self.dictionary.iter())
+            .cloned()
+            .collect()
+    }
+
+    fn eligible_count(&self) -> Option<usize> {
+        if let Some(game) = self.session.game() {
+            if !matches!(
+                game.phase(),
+                Phase::BetweenCircles | Phase::HatExhausted { .. }
+            ) {
+                return None;
+            }
+            let settings = if game.phase()
+                == (Phase::HatExhausted {
+                    between_circles: false,
+                }) {
+                game.settings()
+            } else {
+                game.pending_settings().unwrap_or(game.settings())
+            };
+            let options = &settings.words;
+            Some(game.eligible_count(&self.candidates(&self.cards), options))
+        } else {
+            Some(domain::eligible_card_count(
+                &self.candidates(&self.cards),
+                &self.settings.words,
+            ))
+        }
     }
 
     pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<RoomEvent>, registry: Registry) {
@@ -330,13 +372,14 @@ impl Room {
 
     fn broadcast(&mut self, now: Instant) {
         loop {
+            let eligible_count = self.eligible_count();
             let lagging: Vec<_> = self
                 .peers
                 .iter()
                 .filter_map(|(&player, member)| {
                     let link = member.link.as_ref()?;
                     link.out
-                        .try_send(views::snapshot(self, player, now))
+                        .try_send(views::snapshot(self, player, now, eligible_count))
                         .err()
                         .map(|_| player)
                 })
@@ -371,7 +414,7 @@ impl Room {
                     Input::GetReport(data) => {
                         views::report_page(self, player, data, request.id.as_deref())
                     }
-                    _ => Ok(views::snapshot(self, player, now)),
+                    _ => Ok(views::snapshot(self, player, now, self.eligible_count())),
                 };
                 let response = response.unwrap_or_else(|error| {
                     error.event(request.id.as_deref(), Some(self.revision))
@@ -495,9 +538,13 @@ impl Room {
             Input::UpdateSettings(data) => {
                 self.require_teacher(player)?;
                 self.check_settings_game(data.game_id.as_deref())?;
-                let settings = data.settings.domain()?;
+                let circles = data.settings.circles;
+                let current = self.session.game().map_or(&self.settings, |game| {
+                    game.pending_settings().unwrap_or(game.settings())
+                });
+                let settings = data.settings.domain(&current.words)?;
                 if let Some(game) = self.session.game() {
-                    if data.settings.circles.is_some() {
+                    if circles.is_some() {
                         return Err(domain::Error::InvalidSettings.into());
                     }
                     let id = game.id();
@@ -506,14 +553,14 @@ impl Room {
                         id,
                         Command::SetPendingSettings {
                             settings,
-                            candidates: self.cards.clone(),
+                            candidates: self.candidates(&self.cards),
                         },
                         now,
                         &mut self.rng,
                     )?;
                 } else {
                     self.settings = settings;
-                    if let Some(circles) = data.settings.circles {
+                    if let Some(circles) = circles {
                         self.circles = circles.into();
                     }
                 }
@@ -532,8 +579,8 @@ impl Room {
                     StartGame {
                         teacher_plays: self.teacher_plays,
                         circles: self.circles,
-                        settings: self.settings,
-                        candidates: self.cards.clone(),
+                        settings: self.settings.clone(),
+                        candidates: self.candidates(&self.cards),
                         allow_smaller_hat: data.allow_smaller_hat,
                     },
                     &mut self.rng,
@@ -550,20 +597,31 @@ impl Room {
                     &mut self.rng,
                 )?;
                 if let Some(game) = self.session.game() {
-                    self.settings = game.settings();
+                    self.settings = game.settings().clone();
                 }
             }
             Input::RefillHat(data) => {
+                let words = data.settings.map(|settings| {
+                    let mode = self
+                        .session
+                        .game()
+                        .map_or(self.settings.words.mode, |game| game.settings().words.mode);
+                    settings.words(mode)
+                });
                 self.session.command(
                     player,
-                    protocol::game(&data.game_id)?,
+                    protocol::game(&data.next.game_id)?,
                     Command::RefillHat {
-                        candidates: self.cards.clone(),
-                        allow_smaller_hat: data.allow_smaller_hat,
+                        candidates: self.candidates(&self.cards),
+                        allow_smaller_hat: data.next.allow_smaller_hat,
+                        words,
                     },
                     now,
                     &mut self.rng,
                 )?;
+                if let Some(game) = self.session.game() {
+                    self.settings = game.settings().clone();
+                }
             }
             Input::FinishGame(data) => {
                 self.session.command(
@@ -670,19 +728,29 @@ impl Room {
             .map(|(index, card)| (card.normalized_word().to_owned(), index))
             .collect();
         let mut next_id = self.next_card;
+        let previous: HashMap<_, _> = self
+            .cards
+            .iter()
+            .map(|card| (card.normalized_word(), card.id()))
+            .collect();
         for entry in data.cards {
-            let word = entry.word.trim();
-            if word.chars().count() > 80 || word.chars().any(char::is_control) {
-                return Err(domain::Error::InvalidCard.into());
-            }
-            let card = Card::new(&format!("custom-{next_id}"), word)?;
+            let key = domain::normalize_word(&entry.word);
+            let existing_id = known
+                .get(&key)
+                .map(|&index| cards[index].id())
+                .or_else(|| previous.get(key.as_str()).copied());
+            let id = existing_id.map(str::to_owned).unwrap_or_else(|| {
+                let id = format!("custom-{next_id}");
+                next_id += 1;
+                id
+            });
+            let card = Card::with_details(&id, &entry.word, Source::Custom, entry.details)?;
             if let Some(&index) = known.get(card.normalized_word()) {
                 cards[index] = card;
             } else {
                 known.insert(card.normalized_word().to_owned(), cards.len());
                 cards.push(card);
             }
-            next_id += 1;
         }
         if cards.len() > MAX_CARDS {
             return Err(ApiError(
@@ -693,13 +761,16 @@ impl Room {
         if let Some(game) = self.session.game().filter(|game| {
             matches!(game.phase(), Phase::BetweenCircles) || game.pending_settings().is_some()
         }) {
-            let settings = game.pending_settings().unwrap_or_else(|| game.settings());
+            let settings = game
+                .pending_settings()
+                .unwrap_or_else(|| game.settings())
+                .clone();
             self.session.command(
                 actor,
                 game.id(),
                 Command::SetPendingSettings {
                     settings,
-                    candidates: cards.clone(),
+                    candidates: self.candidates(&cards),
                 },
                 now,
                 &mut self.rng,
