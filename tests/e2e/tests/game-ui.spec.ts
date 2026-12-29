@@ -1,0 +1,213 @@
+import { expect, test, type FrameLocator, type Page } from "@playwright/test";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+type Screen = Page | FrameLocator;
+
+async function useRussian(screen: Screen) {
+  await screen.getByRole("button", { name: "Switch interface to Russian" }).click();
+}
+
+async function hostRoom(page: Page, name: string): Promise<string> {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "English Hat", exact: true })).toBeVisible();
+  await useRussian(page);
+  await page.getByRole("group", { name: "Способ входа" }).getByRole("button", { name: "Создать комнату" }).click();
+  await page.getByLabel("Ваше имя").fill(name);
+  await page.getByRole("button", { name: "Создать комнату", exact: true }).last().click();
+  await expect(page.getByRole("heading", { name: "Лобби", exact: true })).toBeVisible({ timeout: 10000 });
+  const code = await page.locator(".invite code").textContent();
+  expect(code).toMatch(/^[A-Z2-9]{6}$/);
+  return code!;
+}
+
+async function joinRoom(screen: Screen, name: string, code: string) {
+  await useRussian(screen);
+  await screen.getByLabel("Ваше имя").fill(name);
+  await screen.getByLabel("Код комнаты", { exact: true }).fill(code);
+  await screen.getByLabel("Код комнаты", { exact: true }).press("Enter");
+  await expect(screen.getByRole("heading", { name: "Лобби", exact: true })).toBeVisible();
+}
+
+async function round(screen: Screen, number: number) {
+  await expect(screen.getByText(new RegExp("Раунд " + number + "$"))).toBeVisible();
+}
+
+test("три игрока проводят круг через интерфейс, включая узкий iframe, паузу и восстановление", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const code = await hostRoom(page, "Ирина");
+  const app = page.url();
+  const board = createServer((_request, response) => {
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    response.end(`<iframe title="English Hat" sandbox="allow-scripts allow-same-origin"
+      style="width: 340px; height: 740px; border: 0" src="${app}"></iframe>`);
+  });
+  const firstContext = await browser.newContext();
+  const secondContext = await browser.newContext();
+  try {
+    const listening = once(board, "listening");
+    board.listen(0, "127.0.0.1");
+    await listening;
+    const first = await firstContext.newPage();
+    const outer = await secondContext.newPage();
+    await first.goto(app);
+    await outer.goto(`http://127.0.0.1:${(board.address() as AddressInfo).port}/`);
+    const embedded = outer.frameLocator("iframe");
+    await joinRoom(first, "Егор", code);
+    await joinRoom(embedded, "Анна", code);
+    await expect(embedded.getByRole("button", { name: "Начать игру", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Анна", { exact: true })).toBeVisible();
+
+    await page.getByLabel("Я тоже играю").check();
+    await page.getByLabel("Раунд, сек.").fill("15");
+    await page.getByLabel("Размер шляпы").fill("10");
+    await page.getByLabel("Круги").selectOption("1");
+    await page.getByRole("button", { name: "Сохранить настройки" }).click();
+    await expect(page.getByText("Настройки сохранены.")).toBeVisible();
+
+    const wordList = ["apricot", "morning light", "walnut", "telescope", "echo", "wildflower", "slow down", "tidy up", "fox", "coast"];
+    await page.getByLabel("Список слов и выражений").fill(wordList.join("\n"));
+    await page.getByRole("button", { name: "Сохранить список" }).click();
+    await expect(page.getByText("Список слов сохранён.")).toBeVisible();
+    await page.getByRole("button", { name: "Начать игру" }).click();
+
+    await round(first, 1);
+    await expect(first.getByText("Вы отгадываете", { exact: true })).toBeVisible();
+    await expect(embedded.getByText("Вы наблюдаете", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Готов", exact: true }).click();
+    await expect(page.getByText("Приготовьтесь", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("current-word")).toHaveCount(0);
+    await expect(page.getByTestId("current-word")).toBeVisible();
+    const currentWord = await page.getByTestId("current-word").textContent();
+    await page.getByRole("button", { name: "Переключить интерфейс на английский" }).click();
+    await expect(page.getByRole("button", { name: "Guessed", exact: true })).toBeVisible();
+    await expect(page.getByTestId("current-word")).toHaveText(currentWord!);
+    await useRussian(page);
+    await expect(first.getByTestId("current-word")).toHaveCount(0);
+    await expect(embedded.getByTestId("current-word")).toHaveCount(0);
+    await page.getByRole("button", { name: "Отгадано", exact: true }).click();
+    await expect(page.getByText("Отгадано 1 из 2")).toBeVisible();
+
+    await first.reload();
+    await expect(first.getByText("Вы отгадываете", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Продолжить раунд" })).toBeEnabled();
+    await expect(page.getByText("Пауза из-за отключения игрока.")).toBeVisible();
+    const remaining = await page.getByRole("timer").textContent();
+    await expect(page.getByRole("timer")).toHaveText(remaining!);
+    await page.getByRole("button", { name: "Продолжить раунд" }).click();
+    await page.getByRole("button", { name: "Провал", exact: true }).click();
+    await expect(first.getByText("Объясняющий или ведущий подтверждает результаты.")).toBeVisible();
+    await expect(first.locator(".review-list")).toHaveCount(0);
+    await page.locator(".review-list input").last().check();
+    await page.getByRole("button", { name: "Подтвердить результаты" }).click();
+
+    await round(first, 2);
+    await first.getByRole("button", { name: "Готов", exact: true }).click();
+    await expect(first.getByTestId("current-word")).toBeVisible();
+    await expect(page.getByTestId("current-word")).toHaveCount(0);
+    await first.getByRole("button", { name: "Провал", exact: true }).click();
+    await page.getByRole("button", { name: "Подтвердить результаты" }).click();
+
+    await round(embedded, 3);
+    await embedded.getByRole("button", { name: "Готов", exact: true }).click();
+    await expect(embedded.getByTestId("current-word")).toBeVisible();
+    await expect(page.getByTestId("current-word")).toHaveCount(0);
+    const noOverflow = await embedded.locator(".game-app").evaluate((root) => (
+      root.scrollWidth <= root.ownerDocument.documentElement.clientWidth
+    ));
+    expect(noOverflow).toBe(true);
+
+    await embedded.getByRole("button", { name: "Провал", exact: true }).click();
+    await embedded.getByRole("button", { name: "Подтвердить результаты" }).click();
+    for (const screen of [page, first, embedded]) {
+      await expect(screen.getByRole("heading", { name: "Итоги партии", exact: true })).toBeVisible();
+      await expect(screen.locator(".report-list > li").first()).toBeVisible();
+    }
+    await embedded.getByRole("button", { name: "Отгаданные", exact: true }).click();
+    await expect(embedded.locator(".report-list > li")).toHaveCount(2);
+    await expect(first.getByRole("button", { name: "Вернуться в лобби" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Вернуться в лобби" }).click();
+    await expect(embedded.getByRole("heading", { name: "Лобби", exact: true })).toBeVisible();
+    await expect(embedded.locator(".invite code")).toHaveText(code);
+  } finally {
+    board.close();
+    await Promise.all([firstContext.close(), secondContext.close()]);
+  }
+});
+
+test("ручное восстановление работает, когда хранилище вкладки недоступно", async ({ page, browser }) => {
+  const code = await hostRoom(page, "Маша");
+  await page.getByText("Меню комнаты", { exact: true }).click();
+  await page.getByText("Данные восстановления", { exact: true }).click();
+  const credentials = await page.getByLabel("Секретные данные восстановления").inputValue();
+  const context = await browser.newContext();
+  try {
+    await context.addInitScript(() => Object.defineProperty(window, "sessionStorage", {
+      get() { throw new DOMException("Storage disabled", "SecurityError"); },
+    }));
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await useRussian(other);
+    await other.getByRole("button", { name: "Есть данные восстановления" }).click();
+    await other.getByLabel("Данные восстановления").fill(credentials);
+    await other.getByRole("button", { name: "Восстановить подключение" }).click();
+    await expect(other.locator(".invite code")).toHaveText(code);
+    await expect(other.getByText(/Хранилище вкладки недоступно/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Продолжить здесь" })).toBeVisible();
+    await expect(other.getByRole("heading", { name: "Лобби", exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("английский по умолчанию, выбор языка сохраняется и переводит ошибки", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByRole("button", { name: "Join room", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Join room", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("Enter a name with 1–40 characters.");
+  await useRussian(page);
+  await expect(page.getByRole("alert")).toHaveText("Введите имя от 1 до 40 символов.");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+  await page.getByLabel("Ваше имя").fill("Taylor");
+  await page.getByRole("button", { name: "Переключить интерфейс на английский" }).click();
+  await expect(page.getByLabel("Your name")).toHaveValue("Taylor");
+  await useRussian(page);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Войти в комнату", exact: true })).toBeEnabled();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+});
+
+test("двое игроков заканчивают партию под управлением ведущего-наблюдателя", async ({ page, browser }) => {
+  test.setTimeout(60_000);
+  const code = await hostRoom(page, "Ведущий");
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  try {
+    const [first, second] = await Promise.all(contexts.map((context) => context.newPage()));
+    const url = page.url();
+    await Promise.all([first.goto(url), second.goto(url)]);
+    await joinRoom(first, "Лена", code);
+    await joinRoom(second, "Дима", code);
+    await page.getByLabel("Список слов и выражений").fill("bicycle\nfirefly");
+    await page.getByRole("button", { name: "Сохранить список" }).click();
+    const start = page.getByRole("button", { name: "Начать игру" });
+    await expect(start).toBeDisabled();
+    await page.getByLabel("Начать с меньшим набором").check();
+    await start.click();
+    for (const [explainer, guesser] of [[first, second], [second, first]]) {
+      await explainer.getByRole("button", { name: "Готов", exact: true }).click();
+      await expect(page.getByTestId("current-word")).toBeVisible();
+      await expect(page.getByTestId("current-word")).toHaveText((await explainer.getByTestId("current-word").textContent())!);
+      await expect(page.getByRole("button", { name: "Отгадано", exact: true })).toHaveCount(0);
+      await expect(guesser.getByTestId("current-word")).toHaveCount(0);
+      await explainer.getByRole("button", { name: "Провал", exact: true }).click();
+      await page.getByRole("button", { name: "Подтвердить результаты" }).click();
+    }
+    await expect(page.getByRole("heading", { name: "Итоги партии", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Итоговый счёт", exact: true })).toBeVisible();
+    await expect(page.locator(".score-list > li")).toHaveCount(2);
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});

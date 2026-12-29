@@ -1,0 +1,31 @@
+# Build outputs and installed dependencies
+target/
+debug/
+node_modules/
+**/*.rs.bk
+*.pdb
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.sample
+.aws/
+.ssh/
+.cargo/credentials
+.cargo/credentials.toml
+.npmrc
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Local tools and editor state
+/AGENTS.md
+/.agents/
+/.codex/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

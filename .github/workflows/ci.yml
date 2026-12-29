@@ -1,0 +1,27 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets --features ssr -- -D warnings
+      - run: cargo test --locked --features ssr
+      - run: cargo install cargo-leptos --version 0.3.7 --locked
+      - run: cargo leptos build --lib-cargo-args=--locked --bin-cargo-args=--locked
+      - run: npm ci
+        working-directory: tests/e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: tests/e2e
+      - run: npx playwright test --project=chromium
+        working-directory: tests/e2e
