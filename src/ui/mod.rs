@@ -1,4 +1,5 @@
 mod client;
+mod dropdown;
 mod lobby;
 mod model;
 mod play;
@@ -7,6 +8,8 @@ mod vocabulary;
 
 use leptos::prelude::*;
 use serde_json::json;
+
+use crate::app::GAME_TITLE;
 
 use client::{Client, Connection, Label, Language};
 use lobby::Lobby;
@@ -29,7 +32,10 @@ pub(crate) fn GamePage() -> impl IntoView {
         <div class="game-app">
             <header class="site-header">
                 <div class="site-header-inner">
-                    <div class="brand"><span class="brand-mark" aria-hidden="true">"✦"</span>"English Hat"</div>
+                    <div class="brand">
+                        <img class="brand-mark" src="/hat-icon.png" alt="" width="36" height="36"/>
+                        {GAME_TITLE}
+                    </div>
                     <div class="header-actions">
                     <Show when=move || connection.get() != Connection::Landing>
                         <span class="connection" class:connected=move || connection.get() == Connection::Online role="status">
@@ -56,6 +62,14 @@ pub(crate) fn GamePage() -> impl IntoView {
                 </Show>
                 <Show when=move || client.notice.get().is_some()>
                     <p class="message notice" role="status">{move || client.notice.get().map(|(en, ru)| client.tr(en, ru)).unwrap_or_default()}</p>
+                </Show>
+                <Show when=move || connection.get() == Connection::Reconnecting
+                    && client.show_recovery.get() && client.recovery_text.with(Option::is_some)>
+                    <section class="surface recovery-panel" aria-labelledby="connection-lost-title">
+                        <h2 id="connection-lost-title">{client.text("Connection lost", "Соединение потеряно")}</h2>
+                        <p class="hint">{client.text("We’re still trying to reconnect. Keep these private recovery details if you need to rejoin manually.", "Переподключение продолжается. Сохраните секретные данные, если понадобится вернуться в комнату вручную.")}</p>
+                        <RecoveryDetails client/>
+                    </section>
                 </Show>
                 {move || match screen.get() {
                     1 => view! { <RoomHeader client/> <Lobby client/> }.into_any(),
@@ -106,7 +120,7 @@ fn Entrance(client: Client) -> impl IntoView {
     view! {
         <div class="landing">
             <section class="landing-copy" aria-labelledby="landing-title">
-                <h1 id="landing-title">"English Hat"</h1>
+                <h1 id="landing-title">{GAME_TITLE}</h1>
                 <p class="intro">{client.text("Describe words in English and guess them with a partner.", "Объясняйте слова на английском и угадывайте их в паре.")}</p>
                 <div class="entry-panel surface">
                     <Show when=move || client.status.get() == Connection::Replaced fallback=move || view! {
@@ -207,21 +221,29 @@ fn RoomHeader(client: Client) -> impl IntoView {
                     <details>
                         <summary>{client.text("Recovery details", "Данные восстановления")}</summary>
                         <p class="hint">{client.text("Save these details so you can rejoin as the same player. Keep them separate from the room code.", "Сохраните их, чтобы при необходимости вернуться на своё место. Храните отдельно от кода комнаты.")}</p>
-                        <label class="field">
-                            <span class="sr-only">{client.text("Private recovery details", "Секретные данные восстановления")}</span>
-                            <textarea rows="3" readonly prop:value=move || client.recovery_text.get().unwrap_or_default()></textarea>
-                        </label>
-                        <button type="button" class="button compact" on:click=move |_| {
-                            if let Some(text) = client.recovery_text.get_untracked() {
-                                client.copy(text, ("Recovery details copied.", "Данные восстановления скопированы."));
-                            }
-                        }>{client.text("Copy recovery details", "Скопировать данные")}</button>
+                        <RecoveryDetails client/>
                     </details>
                     <ConfirmButton label={("Leave room", "Выйти из комнаты")} prompt={("Leave this room?", "Выйти из текущей комнаты?")}
                         client action=Callback::new(move |_| client.send("leave_session", json!({})))/>
                 </div>
             </details>
         </section>
+    }
+}
+
+#[component]
+fn RecoveryDetails(client: Client) -> impl IntoView {
+    view! {
+        <label class="field">
+            <span class="sr-only">{client.text("Private recovery details", "Секретные данные восстановления")}</span>
+            <textarea rows="3" readonly autocomplete="off" spellcheck="false"
+                prop:value=move || client.recovery_text.get().unwrap_or_default()></textarea>
+        </label>
+        <button type="button" class="button compact" on:click=move |_| {
+            if let Some(text) = client.recovery_text.get_untracked() {
+                client.copy(text, ("Recovery details copied.", "Данные восстановления скопированы."));
+            }
+        }>{client.text("Copy recovery details", "Скопировать данные")}</button>
     }
 }
 

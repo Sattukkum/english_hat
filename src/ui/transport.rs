@@ -16,6 +16,7 @@ const LANGUAGE_KEY: &str = "english-hat-language";
 const STORAGE_KEY: &str = "english-hat-session-v1";
 const REPLACED: u16 = 4001;
 const WAIT_MS: f64 = 8_000.0;
+const RECOVERY_NOTICE_MS: f64 = 5_000.0;
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Credentials {
@@ -79,6 +80,7 @@ pub(super) struct Transport {
     pending: Option<Pending>,
     queue: VecDeque<(&'static str, Value)>,
     retry_at: Option<f64>,
+    disconnected_at: Option<f64>,
     delay: f64,
     last_ping: f64,
     last_event: f64,
@@ -100,6 +102,7 @@ impl Transport {
             pending: None,
             queue: VecDeque::new(),
             retry_at: None,
+            disconnected_at: None,
             delay: 500.0,
             last_ping: 0.0,
             last_event: 0.0,
@@ -248,6 +251,10 @@ impl Client {
             .transport
             .with_value(|transport| transport.credentials.clone());
         if let Some(credentials) = credentials {
+            if self.recovery_text.with_untracked(Option::is_none) {
+                self.recovery_text
+                    .set(serde_json::to_string(&credentials).ok());
+            }
             self.transport.update_value(|transport| {
                 transport.retry_at = None;
                 transport.auth = Some(("resume_session", json!(credentials)));
@@ -326,14 +333,22 @@ impl Client {
         let now = clock();
         self.now.set(now);
         let status = self.status.get_untracked();
-        let (retry, last_event, last_ping, waiting) = self.transport.with_value(|transport| {
-            (
-                transport.retry_at,
-                transport.last_event,
-                transport.last_ping,
-                transport.pending.as_ref().map(|item| item.sent_at),
-            )
-        });
+        let (retry, disconnected_at, last_event, last_ping, waiting) =
+            self.transport.with_value(|transport| {
+                (
+                    transport.retry_at,
+                    transport.disconnected_at,
+                    transport.last_event,
+                    transport.last_ping,
+                    transport.pending.as_ref().map(|item| item.sent_at),
+                )
+            });
+        if status == Connection::Reconnecting
+            && disconnected_at.is_some_and(|at| now - at >= RECOVERY_NOTICE_MS)
+            && !self.show_recovery.get_untracked()
+        {
+            self.show_recovery.set(true);
+        }
         if retry.is_some_and(|at| now >= at) {
             self.resume_here();
             return;
@@ -449,6 +464,9 @@ impl Client {
                         snapshot.received_at = clock();
                         self.now.set(snapshot.received_at);
                         self.snapshot.set(Some(snapshot));
+                        self.transport
+                            .update_value(|transport| transport.disconnected_at = None);
+                        self.show_recovery.set(false);
                         self.status.set(Connection::Online);
                         self.complete(revision);
                     }
@@ -634,8 +652,11 @@ impl Client {
             transport.retry_at = None;
             let reconnect = transport.credentials.is_some() && code != REPLACED;
             if reconnect {
+                transport.disconnected_at.get_or_insert(now);
                 transport.retry_at = Some(now + transport.delay);
                 transport.delay = (transport.delay * 2.0).min(8_000.0);
+            } else {
+                transport.disconnected_at = None;
             }
             reconnect
         });
@@ -645,6 +666,7 @@ impl Client {
         self.clear_pending();
         self.error.set(None);
         if code == REPLACED {
+            self.show_recovery.set(false);
             self.status.set(Connection::Replaced);
         } else if reconnect {
             self.status.set(Connection::Reconnecting);
@@ -663,6 +685,7 @@ impl Client {
         self.transport.update_value(|transport| {
             transport.credentials = None;
             transport.retry_at = None;
+            transport.disconnected_at = None;
             transport.auth = None;
         });
         if let Some(store) = storage() {
@@ -672,6 +695,7 @@ impl Client {
         self.review.set(None);
         self.report.set(None);
         self.recovery_text.set(None);
+        self.show_recovery.set(false);
         self.error.set(None);
         self.notice.set(None);
         self.status.set(Connection::Landing);

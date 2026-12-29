@@ -1,7 +1,12 @@
 use leptos::prelude::*;
 
-use super::client::{Client, Label};
+use super::{
+    client::{Client, Label},
+    dropdown::Dropdown,
+};
 use crate::vocabulary::{CardDetails, Level, Mode, PartOfSpeech, Source, Topic, WordOptions};
+
+pub(super) const CUSTOM_CARDS_VISIBLE: bool = false;
 
 pub(super) fn mode_title(mode: Mode) -> &'static str {
     match mode {
@@ -82,33 +87,39 @@ pub(super) fn WordFields(
         <div class="settings-fields">
             <div class="field-grid">
                 <Show when=move || show_mode>
-                    <label class="field"><span>{client.text("Mode", "Режим")}</span>
-                        <select aria-label=client.text("Mode", "Режим") prop:value=move || words.with(|words| words.mode.key())
-                            on:change=move |event| {
-                                if let Some(mode) = Mode::from_key(&event_target_value(&event)) {
-                                    words.update(|words| words.mode = mode);
-                                }
-                            }>
-                            {Mode::ALL.iter().map(|&mode| view! { <option value=mode.key()>{mode_title(mode)}</option> }).collect_view()}
-                        </select>
-                    </label>
+                    <Dropdown client id="game-mode" label={("Mode", "Режим")}
+                        value=Signal::derive(move || words.with(|words| words.mode.key().to_owned()))
+                        options=Signal::derive(|| Mode::ALL.iter().map(|mode| (mode.key().to_owned(), mode_title(*mode).to_owned())).collect())
+                        on_select=Callback::new(move |key: String| {
+                            if let Some(mode) = Mode::from_key(&key) {
+                                words.update(|words| words.mode = mode);
+                            }
+                        })/>
                 </Show>
-                <label class="field"><span>{client.text("Word source", "Источник слов")}</span>
-                    <select aria-label=client.text("Word source", "Источник слов") prop:value=move || words.with(|words| words.source.key())
-                        on:change=move |event| {
-                            if let Some(source) = Source::from_key(&event_target_value(&event)) {
+                <Show when=move || CUSTOM_CARDS_VISIBLE fallback=move || view! {
+                    <div class="field">
+                        <span>{client.text("Word source", "Источник слов")}</span>
+                        <span class="field-value">{move || words.with(|words| {
+                            let (en, ru) = source_title(words.source);
+                            client.tr(en, ru)
+                        })}</span>
+                    </div>
+                }>
+                    <Dropdown client id=if show_mode { "game-word-source" } else { "refill-word-source" } label={("Word source", "Источник слов")}
+                        value=Signal::derive(move || words.with(|words| words.source.key().to_owned()))
+                        options=Signal::derive(move || Source::ALL.iter().map(|source| {
+                            let (en, ru) = source_title(*source);
+                            (source.key().to_owned(), client.tr(en, ru).to_owned())
+                        }).collect())
+                        on_select=Callback::new(move |key: String| {
+                            if let Some(source) = Source::from_key(&key) {
                                 words.update(|words| {
                                     words.source = source;
                                     words.include_unleveled = source == Source::Custom;
                                 });
                             }
-                        }>
-                        {Source::ALL.iter().map(|&source| {
-                            let (en, ru) = source_title(source);
-                            view! { <option value=source.key()>{client.text(en, ru)}</option> }
-                        }).collect_view()}
-                    </select>
-                </label>
+                        })/>
+                </Show>
             </div>
             <fieldset class="word-filters">
                 <legend>{client.text("CEFR levels", "Уровни CEFR")}</legend>
@@ -124,7 +135,7 @@ pub(super) fn WordFields(
                         </label>
                     }).collect_view()}
                 </div>
-                <Show when=move || words.with(|words| words.source != Source::BuiltIn)>
+                <Show when=move || CUSTOM_CARDS_VISIBLE && words.with(|words| words.source != Source::BuiltIn)>
                     <label class="check">
                         <input type="checkbox" prop:checked=move || words.with(|words| words.include_unleveled)
                             on:change=move |event| words.update(|words| words.include_unleveled = event_target_checked(&event))/>

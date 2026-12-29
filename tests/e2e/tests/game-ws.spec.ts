@@ -137,6 +137,9 @@ test("два игрока завершают партию, а сервер со�
     const created = await welcome(teacher, "create_session", { name: "Teacher" });
     expect(created.code).toMatch(/^[A-Z2-9]{6}$/);
     expect(typeof created.recovery_token === "string" && /^[A-Za-z0-9_-]{43}$/.test(created.recovery_token)).toBe(true);
+    expect((await teacher.state("lobby")).payload.settings).toMatchObject({
+      source: "built_in", include_unleveled: false,
+    });
 
     expect((await first.event("error", await first.send("sync", {}, first.nextId(), 2))).code).toBe("UNSUPPORTED_VERSION");
     const joinedFirst = await welcome(first, "join_session", { name: "First", code: created.code });
@@ -149,6 +152,7 @@ test("два игрока завершают партию, а сервер со�
     });
     await teacher.request("update_settings", { settings: {
       duration_sec: 15, hat_size: 10, return_unmatched: true, refill_on_empty: true, circles: "all_pairs",
+      source: "custom",
     } });
     const smaller = await teacher.request("start_game", { allow_smaller_hat: false }, "error");
     expect(smaller.code).toBe("SMALLER_HAT");

@@ -11,7 +11,7 @@ async function useRussian(screen: Screen) {
 
 async function hostRoom(page: Page, name: string): Promise<string> {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "English Hat", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The Hat", exact: true })).toBeVisible();
   await useRussian(page);
   await page.getByRole("group", { name: "Способ входа" }).getByRole("button", { name: "Создать комнату" }).click();
   await page.getByLabel("Ваше имя").fill(name);
@@ -40,7 +40,7 @@ test("три игрока проводят круг через интерфей�
   const app = page.url();
   const board = createServer((_request, response) => {
     response.setHeader("Content-Type", "text/html; charset=utf-8");
-    response.end(`<iframe title="English Hat" sandbox="allow-scripts allow-same-origin"
+    response.end(`<iframe title="The Hat" sandbox="allow-scripts allow-same-origin"
       style="width: 340px; height: 740px; border: 0" src="${app}"></iframe>`);
   });
   const firstContext = await browser.newContext();
@@ -62,14 +62,19 @@ test("три игрока проводят круг через интерфей�
     await page.getByLabel("Я тоже играю").check();
     await page.getByLabel("Раунд, сек.").fill("15");
     await page.getByLabel("Размер шляпы").fill("10");
-    await page.getByLabel("Круги").selectOption("1");
+    const circles = page.getByRole("combobox", { name: "Круги" });
+    await expect(circles).toHaveText("Все пары");
+    await circles.press("ArrowDown");
+    await expect(page.getByRole("listbox", { name: "Круги" })).toBeVisible();
+    await circles.press("Escape");
+    await expect(page.getByRole("listbox", { name: "Круги" })).toBeHidden();
+    await circles.press("ArrowDown");
+    await circles.press("ArrowDown");
+    await circles.press("Enter");
+    await expect(circles).toHaveText("1");
     await page.getByRole("button", { name: "Сохранить настройки" }).click();
     await expect(page.getByText("Настройки сохранены.")).toBeVisible();
 
-    const wordList = ["apricot", "morning light", "walnut", "telescope", "echo", "wildflower", "slow down", "tidy up", "fox", "coast"];
-    await page.getByLabel("Список слов и выражений").fill(wordList.join("\n"));
-    await page.getByRole("button", { name: "Сохранить список" }).click();
-    await expect(page.getByText("Список слов сохранён.")).toBeVisible();
     await page.getByRole("button", { name: "Начать игру" }).click();
 
     await round(first, 1);
@@ -161,8 +166,78 @@ test("ручное восстановление работает, когда х�
   }
 });
 
+test("данные восстановления видны только при длительном обрыве и скрываются после восстановления", async ({ page, context }) => {
+  test.setTimeout(45_000);
+  await context.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() { throw new DOMException("Storage disabled", "SecurityError"); },
+    });
+    const NativeWebSocket = window.WebSocket;
+    let current: WebSocket | undefined;
+    let blockReconnect = false;
+    window.WebSocket = class extends NativeWebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        if (blockReconnect) throw new DOMException("Connection unavailable", "NetworkError");
+        super(url, protocols);
+        current = this;
+      }
+    };
+    Object.assign(window, {
+      disconnectGameSocket(block: boolean) {
+        blockReconnect = block;
+        current?.close(4000);
+      },
+      allowGameSocket() { blockReconnect = false; },
+    });
+  });
+  type NetworkControls = { disconnectGameSocket: (block: boolean) => void; allowGameSocket: () => void };
+  const code = await hostRoom(page, "Ведущая");
+  const player = await context.newPage();
+  await player.goto(page.url());
+  await player.getByRole("button", { name: "Переключить интерфейс на английский" }).click();
+  await player.getByLabel("Your name").fill("Player");
+  await player.getByLabel("Room code", { exact: true }).fill(code);
+  await player.getByRole("button", { name: "Join room", exact: true }).click();
+  await expect(player.locator(".invite code")).toHaveText(code);
+
+  const connection = page.locator(".connection");
+  const details = page.locator(".recovery-panel");
+  await page.evaluate(() => (window as unknown as NetworkControls).disconnectGameSocket(false));
+  await expect(connection).toHaveText("Переподключение");
+  await expect(details).toHaveCount(0);
+  await expect(connection).toHaveText("В сети");
+  await expect(details).toHaveCount(0);
+
+  const original = await page.evaluate(() => document.querySelector<HTMLTextAreaElement>(".room-menu textarea")!.value);
+  const playerOriginal = await player.evaluate(() => document.querySelector<HTMLTextAreaElement>(".room-menu textarea")!.value);
+  expect(Boolean(original && playerOriginal && original !== playerOriginal)).toBe(true);
+  await Promise.all([page, player].map((screen) =>
+    screen.evaluate(() => (window as unknown as NetworkControls).disconnectGameSocket(true))
+  ));
+  await expect(connection).toHaveText("Переподключение");
+  await expect(details).toHaveCount(0);
+  await expect(details.getByRole("heading", { name: "Соединение потеряно" })).toBeVisible({ timeout: 10_000 });
+  const playerDetails = player.locator(".recovery-panel");
+  await expect(playerDetails.getByRole("heading", { name: "Connection lost" })).toBeVisible({ timeout: 10_000 });
+  expect(await details.locator("textarea").inputValue() === original).toBe(true);
+  expect(await playerDetails.locator("textarea").inputValue() === playerOriginal).toBe(true);
+
+  await Promise.all([page, player].map((screen) =>
+    screen.evaluate(() => (window as unknown as NetworkControls).allowGameSocket())
+  ));
+  await expect(connection).toHaveText("В сети", { timeout: 12_000 });
+  await expect(player.locator(".connection")).toHaveText("Online", { timeout: 12_000 });
+  await expect(details).toHaveCount(0);
+  await expect(playerDetails).toHaveCount(0);
+  await expect(page.locator(".invite code")).toHaveText(code);
+  await expect(player.locator(".invite code")).toHaveText(code);
+});
+
 test("английский по умолчанию, выбор языка сохраняется и переводит ошибки", async ({ page }) => {
   await page.goto("/");
+  await expect(page).toHaveTitle("The Hat");
+  await expect(page.locator("header .brand")).toHaveText("The Hat");
+  await expect(page.getByRole("heading", { name: "The Hat", exact: true })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.getByRole("button", { name: "Join room", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Join room", exact: true }).click();
@@ -189,12 +264,7 @@ test("двое игроков заканчивают партию под упр�
     await Promise.all([first.goto(url), second.goto(url)]);
     await joinRoom(first, "Лена", code);
     await joinRoom(second, "Дима", code);
-    await page.getByLabel("Список слов и выражений").fill("bicycle\nfirefly");
-    await page.getByRole("button", { name: "Сохранить список" }).click();
-    const start = page.getByRole("button", { name: "Начать игру" });
-    await expect(start).toBeDisabled();
-    await page.getByLabel("Начать с меньшим набором").check();
-    await start.click();
+    await page.getByRole("button", { name: "Начать игру" }).click();
     for (const [explainer, guesser] of [[first, second], [second, first]]) {
       await explainer.getByRole("button", { name: "Готов", exact: true }).click();
       await expect(page.getByTestId("current-word")).toBeVisible();
@@ -221,23 +291,18 @@ test("встроенный словарь, Taboo и смена режима ме
     await Promise.all(players.map((player) => player.goto(page.url())));
     for (const [index, player] of players.entries()) await joinRoom(player, "Игрок " + (index + 1), code);
 
-    await page.getByLabel("Импорт JSON").check();
-    await page.getByLabel("Карточки JSON").fill(JSON.stringify([{
-      word: "lantern", level: "B1", kind: "word", topics: ["travel"],
-      definition_en: "A light with a cover that you can carry.",
-    }]));
-    await page.getByRole("button", { name: "Сохранить список" }).click();
-    await expect(page.locator(".card-editor .pill")).toHaveText("1");
-
     const editor = page.locator(".settings-editor");
-    await editor.getByLabel("Режим", { exact: true }).selectOption("taboo");
-    await editor.getByLabel("Источник слов").selectOption("built_in");
+    await expect(editor.getByText("Встроенный словарь", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Карточки преподавателя" })).toHaveCount(0);
+    const mode = editor.getByRole("combobox", { name: "Режим", exact: true });
+    await mode.click();
+    await editor.getByRole("option", { name: "Taboo", exact: true }).click();
+    await expect(mode).toHaveText("Taboo");
     await editor.getByLabel("Раунд, сек.").fill("15");
     await editor.getByLabel("Размер шляпы").fill("10");
     for (const level of ["B1", "B2", "C1", "C2"]) await editor.getByLabel(level, { exact: true }).uncheck();
     await editor.getByRole("button", { name: "Сохранить настройки" }).click();
-    await expect(page.getByText("Подходящих карточек: 8")).toBeVisible();
-    await page.getByLabel("Начать с меньшим набором").check();
+    await expect(page.getByRole("button", { name: "Сохранить настройки" })).toBeDisabled();
     await page.getByRole("button", { name: "Начать игру", exact: true }).click();
 
     for (const [index, explainer] of players.entries()) {
@@ -261,7 +326,8 @@ test("встроенный словарь, Taboo и смена режима ме
 
     await expect(page.getByRole("heading", { name: "Перерыв между кругами" })).toBeVisible();
     await editor.getByText("Настройки партии", { exact: true }).click();
-    await editor.getByLabel("Режим", { exact: true }).selectOption("idioms");
+    await mode.click();
+    await editor.getByRole("option", { name: "Idioms", exact: true }).click();
     await editor.getByLabel("A2", { exact: true }).uncheck();
     await editor.getByText(/^Темы/).click();
     await editor.getByLabel("Еда и готовка", { exact: true }).check();

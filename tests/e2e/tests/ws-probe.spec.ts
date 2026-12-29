@@ -8,7 +8,7 @@ test("вкладка и встроенный iframe в независимых к
   const appUrl = page.url();
   const board = createServer((_request, response) => {
     response.setHeader("Content-Type", "text/html; charset=utf-8");
-    response.end(`<iframe title="English Hat" sandbox="allow-scripts allow-same-origin" src="${appUrl}"></iframe>`);
+    response.end(`<iframe title="The Hat" sandbox="allow-scripts allow-same-origin" src="${appUrl}"></iframe>`);
   });
   const context = await browser.newContext();
   try {
@@ -19,7 +19,7 @@ test("вкладка и встроенный iframe в независимых к
     const peer = await context.newPage();
     await peer.goto(`http://127.0.0.1:${port}/`);
     const embedded = peer.frameLocator("iframe");
-    await expect(page).toHaveTitle("English Hat");
+    await expect(page).toHaveTitle("The Hat");
     await expect(page.locator("#connection-status")).toHaveText("Подключено");
     await expect(embedded.locator("#connection-status")).toHaveText("Подключено");
 

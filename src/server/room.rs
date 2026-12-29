@@ -9,7 +9,7 @@ use english_hat::{
         self, Card, CircleCount, Command, Phase, PlayerId, RoundAction, Session, Settings,
         StartGame,
     },
-    vocabulary::Source,
+    vocabulary::{Source, WordOptions},
 };
 use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
 use serde_json::{json, Value};
@@ -114,7 +114,14 @@ impl Room {
             code,
             revision: 1,
             session,
-            settings: Settings::default(),
+            settings: Settings {
+                words: WordOptions {
+                    source: Source::BuiltIn,
+                    include_unleveled: false,
+                    ..WordOptions::default()
+                },
+                ..Settings::default()
+            },
             circles: CircleCount::AllPairs,
             teacher_plays: false,
             cards: Vec::new(),

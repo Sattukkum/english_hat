@@ -5,7 +5,7 @@ use super::{
     client::Client,
     lobby::{CardEditor, EligibleCount, Members, SettingsEditor},
     model::{outcome, Attempt, Phase, Role},
-    vocabulary::{mode_rule, mode_title, Glossary, WordFields},
+    vocabulary::{mode_rule, mode_title, Glossary, WordFields, CUSTOM_CARDS_VISIBLE},
 };
 
 #[component]
@@ -338,7 +338,7 @@ fn Intermission(client: Client) -> impl IntoView {
         <section class="surface intermission">
             <h2>{move || if empty() { client.tr("More words needed", "Нужны новые слова") } else { client.tr("Next pair", "Следующая пара") }}</h2>
             <p>{move || if empty() {
-                client.tr("The host can add cards and refill the hat or end the game.", "Ведущий может добавить карточки и пополнить шляпу или завершить партию.").to_owned()
+                client.tr("The host can adjust the filters, refill the hat, or end the game.", "Ведущий может изменить фильтры, пополнить шляпу или завершить партию.").to_owned()
             } else {
                 client.view(|state| {
                     let game = state.game.as_ref()?;
@@ -371,7 +371,7 @@ fn Intermission(client: Client) -> impl IntoView {
             </Show>
         </section>
         <Show when=move || teacher() && next_circle()><SettingsEditor client/></Show>
-        <Show when=teacher><CardEditor client/></Show>
+        <Show when=move || CUSTOM_CARDS_VISIBLE && teacher()><CardEditor client/></Show>
     }
 }
 

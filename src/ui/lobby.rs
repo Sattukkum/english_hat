@@ -6,8 +6,9 @@ use crate::vocabulary::{CardDetails, Kind, Level, Topic};
 
 use super::{
     client::Client,
+    dropdown::Dropdown,
     model::{AllPairs, Circles, Member, Phase, Settings},
-    vocabulary::{mode_title, topic_title, WordFields},
+    vocabulary::{mode_title, topic_title, WordFields, CUSTOM_CARDS_VISIBLE},
 };
 
 #[component]
@@ -45,7 +46,7 @@ pub(super) fn Lobby(client: Client) -> impl IntoView {
                 <Show when=teacher
                     fallback=move || view! { <section class="surface room-wait"><h2>{client.text("Waiting to start", "Ожидаем начала")}</h2><p>{client.text("Share the room code to invite more players.", "Пока можно позвать остальных игроков по коду комнаты.")}</p><super::Rules client/></section> }>
                     <SettingsEditor client lobby=true dirty_state=settings_dirty/>
-                    <CardEditor client/>
+                    <Show when=move || CUSTOM_CARDS_VISIBLE><CardEditor client/></Show>
                 </Show>
             </div>
             <Show when=teacher>
@@ -59,7 +60,7 @@ pub(super) fn Lobby(client: Client) -> impl IntoView {
                         </Show>
                         <EligibleCount client/>
                         <Show when=move || client.view(|state| state.eligible_card_count == Some(0)).unwrap_or(false)>
-                            <p class="hint">{client.text("Add cards or adjust the saved filters.", "Добавьте карточки или измените сохранённые фильтры.")}</p>
+                            <p class="hint">{client.text("Adjust the saved filters.", "Измените сохранённые фильтры.")}</p>
                         </Show>
                         <Show when=move || client.view(|state| state.eligible_card_count.is_some_and(|count| count > 0 && count < state.settings.hat_size as usize)).unwrap_or(false)>
                             <label class="check"><input type="checkbox" prop:checked=move || smaller.get()
@@ -310,18 +311,23 @@ pub(super) fn SettingsEditor(
                             on:input=move |e| draft.update(|settings| settings.hat_size = event_target_value(&e).parse().unwrap_or_default())/>
                     </label>
                     <Show when=move || lobby>
-                        <label class="field"><span>{client.text("Circles", "Круги")}</span>
-                            <select prop:value=move || match draft.get().circles {
+                        <Dropdown client id="game-circles" label={("Circles", "Круги")}
+                            value=Signal::derive(move || match draft.with(|settings| settings.circles) {
                                 Some(Circles::Count(n)) => n.to_string(),
                                 _ => "all_pairs".to_owned(),
-                            } on:change=move |e| draft.update(|settings| {
-                                settings.circles = Some(event_target_value(&e).parse().map_or(Circles::All(AllPairs::AllPairs), Circles::Count));
-                            })>
-                                <option value="all_pairs">{client.text("All pairs", "Все пары")}</option>
-                                <For each=move || 1..=max_circles() key=|n| *n
-                                    children=|n| view! { <option value=n.to_string()>{n}</option> }/>
-                            </select>
-                        </label>
+                            })
+                            options=Signal::derive(move || {
+                                let mut values = vec![("all_pairs".to_owned(), client.tr("All pairs", "Все пары").to_owned())];
+                                let configured = match draft.with(|settings| settings.circles) {
+                                    Some(Circles::Count(n)) => n,
+                                    _ => 1,
+                                };
+                                values.extend((1..=(max_circles() as u64).max(configured)).map(|n| (n.to_string(), n.to_string())));
+                                values
+                            })
+                            on_select=Callback::new(move |key: String| draft.update(|settings| {
+                                settings.circles = Some(key.parse().map_or(Circles::All(AllPairs::AllPairs), Circles::Count));
+                            }))/>
                     </Show>
                 </div>
                 <WordFields client words/>
@@ -347,7 +353,7 @@ pub(super) fn SettingsEditor(
                         return;
                     }
                     if !settings.words.valid() {
-                        client.fail("Select at least one level or include unlevelled cards from the host.", "Выберите хотя бы один уровень или включите карточки преподавателя без уровня.");
+                        client.fail("Select at least one CEFR level.", "Выберите хотя бы один уровень CEFR.");
                         return;
                     }
                     let payload = json!({"settings": settings});

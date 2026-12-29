@@ -8,6 +8,8 @@ use leptos_router::{
 #[cfg(any(feature = "ssr", feature = "hydrate"))]
 use crate::ui::GamePage;
 
+pub(crate) const GAME_TITLE: &str = "The Hat";
+
 pub fn shell(options: LeptosOptions) -> impl IntoView {
     view! {
         <!DOCTYPE html>
@@ -15,6 +17,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
             <head>
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <link rel="icon" type="image/x-icon" href="/favicon.ico?v=2"/>
                 <AutoReload options=options.clone() />
                 <HydrationScripts options/>
                 <MetaTags/>
@@ -37,7 +40,7 @@ pub fn App() -> impl IntoView {
         <Stylesheet id="leptos" href="/pkg/english_hat.css"/>
 
         // sets the document title
-        <Title text="English Hat"/>
+        <Title text=GAME_TITLE/>
 
         // content for this welcome page
         <Router>
@@ -54,7 +57,7 @@ fn ProbePage() -> impl IntoView {
     view! {
         <main class="probe-page" lang="ru">
         <script type="module" src="/ws-probe.js"></script>
-        <h1>"English Hat"</h1>
+        <h1>{GAME_TITLE}</h1>
         <p>"Проверка WebSocket. Отправьте тестовое сообщение и проверьте его в другом клиенте."</p>
         <p>"Соединение " <span id="connection-status" role="status">"Ожидание…"</span></p>
         <p>"Хранилище вкладки " <span id="storage-status">"Ожидание…"</span></p>
@@ -72,5 +75,5 @@ fn ProbePage() -> impl IntoView {
 #[cfg(not(any(feature = "ssr", feature = "hydrate")))]
 #[component]
 fn GamePage() -> impl IntoView {
-    view! { <main><h1>"English Hat"</h1></main> }
+    view! { <main><h1>{GAME_TITLE}</h1></main> }
 }

@@ -1,14 +1,14 @@
-# English Hat
+# The Hat
 
 [Русская версия](#русская-версия)
 
-English Hat is a multiplayer browser game for practicing spoken English in online classes. Players take turns describing and guessing English words in pairs. The teacher can play or host as an observer, help the class, and manage rounds.
+The Hat is a multiplayer browser game for practicing spoken English in online classes. Players take turns describing and guessing English words in pairs. The teacher can play or host as an observer, help the class, and manage rounds.
 
 The game runs in a standalone browser tab. Embedding it in a Holst board is planned. Each participant uses a separate client, and the server keeps the session in sync. Players use their class’s existing voice call.
 
 ## Current status
 
-All five game modes are playable locally with the built-in pilot dictionary, the host’s cards, or both. The pilot contains 336 cards across A1–C2, including words, phrases, phrasal verbs, and idioms. Classroom review and testing on a live Holst board are pending.
+All five game modes are playable locally with the built-in pilot dictionary. The pilot contains 336 cards across A1–C2, including words, phrases, phrasal verbs, and idioms. The custom card editor is temporarily hidden. Classroom review and testing on a live Holst board are pending.
 
 ## MVP goals
 
@@ -54,15 +54,15 @@ cargo leptos build --lib-cargo-args=--locked --bin-cargo-args=--locked
 
 1. Open `http://localhost:3000/` or `http://127.0.0.1:3000/`. English is the default. Select **RU** to switch to Russian or **EN** to switch back. The browser saves your preference.
 2. Create a room and share its code. Players join from separate tabs or browsers.
-3. Choose a mode and word source in **Game settings**. Select **Built-in dictionary** to use the pilot set. To use your own cards, add one word or phrase per line or import a JSON list. Save your settings and select **Start game**. For a short list, confirm that you want to play with fewer cards.
+3. Choose a mode and filters in **Game settings**. New rooms use the **Built-in dictionary**. Save any changes and select **Start game**. For a short list, confirm that you want to play with fewer cards.
 
-Reloading a tab restores your place through `sessionStorage` when available. You can also save recovery details under **Room menu** → **Recovery details**. Keep them separate from the room code. To restore your place manually, select **I have recovery details** on the start screen.
+Reloading a tab restores your place through `sessionStorage` when available. The open tab shows your private recovery details if the connection stays down for five seconds after the client detects the loss. The panel closes when automatic reconnection succeeds. You can also save the details under **Room menu** → **Recovery details**. To restore your place manually, select **I have recovery details** on the start screen.
 
 The diagnostic page at `http://127.0.0.1:3000/probe` uses a separate shared channel. Use sample text because every connected client on that channel receives each message.
 
 ## Run checks
 
-For browser tests, install Node.js and Chromium. Playwright starts the built server when port 3000 is available.
+For browser tests, install Node.js and Chromium. Playwright starts the built server when port 3000 is available. Set `ENGLISH_HAT_E2E_PORT` to use a separate port.
 
 ```sh
 cargo test --locked --features ssr
@@ -80,16 +80,18 @@ Open `/probe` inside Holst and in a separate tab or on a second board. Send a sa
 
 ## License
 
-The project’s code and original assets are released under the [Unlicense](LICENSE). English Hat is based on the [Leptos/Axum starter template](https://github.com/leptos-rs/start-axum). Third-party dependencies retain their own licenses. Cards based on Octanove and Wiktionary are shared under CC BY-SA 4.0. [Dictionary credits and terms](docs/DICTIONARY.md#атрибуция-пилотного-набора)
+The project’s code and original assets are released under the [Unlicense](LICENSE). The Hat is based on the [Leptos/Axum starter template](https://github.com/leptos-rs/start-axum). Third-party dependencies retain their own licenses. Cards based on Octanove and Wiktionary are shared under CC BY-SA 4.0. [Dictionary credits and terms](docs/DICTIONARY.md#атрибуция-пилотного-набора)
 
 ## Artwork
+
+The header uses [hat-icon.png](public/hat-icon.png). The browser tab uses the same artwork in [favicon.ico](public/favicon.ico).
 
 <details>
 <summary>Landing page artwork</summary>
 
 The [hat illustration](public/hat-portrait.webp) was generated with ImageGen and saved as WebP.
 
-> Use case: product-mockup. Asset type: vertical editorial photograph for the landing panel of English Hat, a classroom word-guessing game. Primary request: a deep aubergine felt top hat, soft and slightly tilted, with three blank ivory paper slips and a single terracotta slip floating just above the opening, a few small paper flecks. Real handmade felt and paper textures, contemporary board-game product photography, clean matte muted lavender studio sweep with soft directional light and a grounded shadow. Center the hat and slips with breathing room, close portrait crop, subject fills about 70% of frame. A playful but sophisticated warm mood. Blank papers, no lettering or numbers, no logos, no watermark.
+> Use case: product-mockup. Asset type: vertical editorial photograph for the landing panel of The Hat, a classroom word-guessing game. Primary request: a deep aubergine felt top hat, soft and slightly tilted, with three blank ivory paper slips and a single terracotta slip floating just above the opening, a few small paper flecks. Real handmade felt and paper textures, contemporary board-game product photography, clean matte muted lavender studio sweep with soft directional light and a grounded shadow. Center the hat and slips with breathing room, close portrait crop, subject fills about 70% of frame. A playful but sophisticated warm mood. Blank papers, no lettering or numbers, no logos, no watermark.
 
 </details>
 
@@ -97,13 +99,13 @@ The [hat illustration](public/hat-portrait.webp) was generated with ImageGen and
 
 ## Русская версия
 
-English Hat (рабочее название) — многопользовательская веб-игра для разговорной практики английского языка в онлайн-школе. Участники по очереди объясняют друг другу английские слова, не называя их напрямую. Преподаватель может играть наравне с учениками либо наблюдать, помогать и управлять ходом занятия.
+The Hat — многопользовательская веб-игра для разговорной практики английского языка в онлайн-школе. Участники по очереди объясняют друг другу английские слова, не называя их напрямую. Преподаватель может играть наравне с учениками либо наблюдать, помогать и управлять ходом занятия.
 
 Игра должна работать как самостоятельная веб-страница и как интерактивное приложение внутри iframe на доске Holst. У каждого пользователя собственный экземпляр интерфейса; согласованное состояние поддерживает наш сервер. Голосовая связь уже существует на уроке и в проект не входит.
 
 ## Текущий статус
 
-Локально доступны все пять режимов. В шляпу можно включить встроенный пилотный словарь, карточки ведущего или оба источника. В пилотном наборе 336 карточек уровней A1–C2, включая слова, фразы, фразовые глаголы и идиомы. Педагогическая вычитка и проверка на живой доске Holst ещё впереди.
+Локально доступны все пять режимов со встроенным пилотным словарём. В наборе 336 карточек уровней A1–C2, включая слова, фразы, фразовые глаголы и идиомы. Редактор карточек ведущего временно скрыт. Педагогическая вычитка и проверка на живой доске Holst ещё впереди.
 
 ## Цели MVP
 
@@ -149,13 +151,13 @@ cargo leptos build --lib-cargo-args=--locked --bin-cargo-args=--locked
 ./target/debug/english_hat
 ```
 
-Откройте `http://127.0.0.1:3000/` или `http://localhost:3000/`. Интерфейс по умолчанию на английском. Кнопка **RU** в шапке включает русский, кнопка **EN** возвращает английский. Выбор сохраняется в браузере. Ведущий создаёт комнату и делится кодом. Игроки вводят код в независимых вкладках или браузерных контекстах. В настройках ведущий выбирает режим и источник слов. Для пилотного набора выберите **Built-in dictionary** («Встроенный словарь»). Свои слова можно добавить по одному на строку или импортировать из JSON. Сохраните настройки и нажмите **Start game** («Начать игру»). Для короткого набора подтвердите старт с меньшим числом карточек.
+Откройте `http://127.0.0.1:3000/` или `http://localhost:3000/`. Интерфейс по умолчанию на английском. Кнопка **RU** в шапке включает русский, кнопка **EN** возвращает английский. Выбор сохраняется в браузере. Ведущий создаёт комнату и делится кодом. Игроки вводят код в независимых вкладках или браузерных контекстах. Для новой комнаты выбран **Built-in dictionary** («Встроенный словарь»). Ведущий может изменить режим и фильтры, сохранить настройки и нажать **Start game** («Начать игру»). Для короткого набора подтвердите старт с меньшим числом карточек.
 
-При перезагрузке вкладка восстанавливает своё место через `sessionStorage`. Если хранилище недоступно, откройте **Room menu** → **Recovery details** («Меню комнаты» → «Данные восстановления») и сохраните их отдельно от кода комнаты. На стартовой странице нажмите **I have recovery details** («Есть данные восстановления») и вставьте сохранённый текст.
+При перезагрузке вкладка восстанавливает своё место через `sessionStorage`, если хранилище доступно. Если связь не восстановилась в течение пяти секунд после обнаружения обрыва, открытая вкладка показывает секретные данные восстановления. Панель закрывается после успешного переподключения. Данные также можно сохранить через **Room menu** → **Recovery details** («Меню комнаты» → «Данные восстановления»). Для ручного входа нажмите **I have recovery details** («Есть данные восстановления») и вставьте сохранённый текст.
 
 Страница `http://127.0.0.1:3000/probe` проверяет транспорт через отдельный тестовый канал. Сообщения этого канала получают все подключённые к нему клиенты, поэтому используйте вымышленный текст.
 
-Браузерная проверка требует Node.js и Chromium. Если порт 3000 свободен, Playwright запустит собранный сервер сам.
+Браузерная проверка требует Node.js и Chromium. Если порт 3000 свободен, Playwright запустит собранный сервер сам. Для запуска на отдельном порту задайте `ENGLISH_HAT_E2E_PORT`.
 
 ```sh
 cd tests/e2e

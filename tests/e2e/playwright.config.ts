@@ -1,6 +1,7 @@
 import { devices, defineConfig } from "@playwright/test";
 
-const baseURL = "http://127.0.0.1:3000";
+const address = `127.0.0.1:${process.env.ENGLISH_HAT_E2E_PORT ?? 3000}`;
+const baseURL = `http://${address}`;
 
 export default defineConfig({
   testDir: "./tests",
@@ -22,6 +23,7 @@ export default defineConfig({
     command: "./target/debug/english_hat",
     cwd: "../..",
     url: baseURL,
+    env: { LEPTOS_SITE_ADDR: address },
     reuseExistingServer: !process.env.CI,
   },
 });
