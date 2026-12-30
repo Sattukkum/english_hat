@@ -1,7 +1,9 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { resolve } from "node:path";
 
 type Screen = Page | FrameLocator;
 
@@ -284,6 +286,21 @@ test("двое игроков заканчивают партию под упр�
 
 test("встроенный словарь, Taboo и смена режима между кругами сохраняют очки и приватность", async ({ page, browser }) => {
   test.setTimeout(75_000);
+  const { cards }: { cards: {
+    word: string;
+    level: string;
+    kind: string;
+    topics: string[];
+    taboo_words?: string[];
+    definition_en?: string;
+  }[] } = JSON.parse(readFileSync(resolve(__dirname, "../../../assets/dictionaries/pilot.json"), "utf8"));
+  const hatSize = 10;
+  const tabooCards = cards.filter((card) =>
+    ["A1", "A2"].includes(card.level) && (card.taboo_words?.length ?? 0) >= 3
+  );
+  const foodIdioms = cards.filter((card) =>
+    card.level === "B1" && card.kind === "idiom" && card.topics.includes("food")
+  );
   const code = await hostRoom(page, "Ведущая");
   const contexts = await Promise.all(Array.from({ length: 3 }, () => browser.newContext()));
   try {
@@ -299,17 +316,24 @@ test("встроенный словарь, Taboo и смена режима ме
     await editor.getByRole("option", { name: "Taboo", exact: true }).click();
     await expect(mode).toHaveText("Taboo");
     await editor.getByLabel("Раунд, сек.").fill("15");
-    await editor.getByLabel("Размер шляпы").fill("10");
+    await editor.getByLabel("Размер шляпы").fill(String(hatSize));
     for (const level of ["B1", "B2", "C1", "C2"]) await editor.getByLabel(level, { exact: true }).uncheck();
     await editor.getByRole("button", { name: "Сохранить настройки" }).click();
-    await expect(page.getByRole("button", { name: "Сохранить настройки" })).toBeDisabled();
+    await expect(page.getByText(`Подходящих карточек: ${tabooCards.length}`, { exact: true })).toBeVisible();
+    if (tabooCards.length < hatSize) {
+      await page.getByLabel("Начать с меньшим набором").check();
+    }
     await page.getByRole("button", { name: "Начать игру", exact: true }).click();
 
     for (const [index, explainer] of players.entries()) {
       await round(explainer, index + 1);
       await explainer.getByRole("button", { name: "Готов", exact: true }).click();
-      await expect(explainer.getByTestId("current-word")).toBeVisible();
-      await expect(explainer.locator(".taboo-list > li")).toHaveCount(3);
+      const currentWord = explainer.getByTestId("current-word");
+      await expect(currentWord).toBeVisible();
+      const word = await currentWord.textContent();
+      const card = tabooCards.find((entry) => entry.word === word);
+      expect(card).toBeDefined();
+      await expect(explainer.locator(".taboo-list > li")).toHaveText(card!.taboo_words!);
       if (index === 0) {
         const guesser = players[1];
         await expect(guesser.getByTestId("current-word")).toHaveCount(0);
@@ -328,16 +352,23 @@ test("встроенный словарь, Taboo и смена режима ме
     await editor.getByText("Настройки партии", { exact: true }).click();
     await mode.click();
     await editor.getByRole("option", { name: "Idioms", exact: true }).click();
-    await editor.getByLabel("A2", { exact: true }).uncheck();
+    for (const level of ["A1", "A2"]) await editor.getByLabel(level, { exact: true }).uncheck();
+    await editor.getByLabel("B1", { exact: true }).check();
     await editor.getByText(/^Темы/).click();
     await editor.getByLabel("Еда и готовка", { exact: true }).check();
     await editor.getByRole("button", { name: "Сохранить настройки" }).click();
-    await expect(page.getByText("Подходящих карточек: 1")).toBeVisible();
-    await page.getByLabel("Продолжить с меньшим набором, если слов не хватит").check();
+    await expect(page.getByText(`Подходящих карточек: ${foodIdioms.length}`, { exact: true })).toBeVisible();
+    if (foodIdioms.length < hatSize) {
+      await page.getByLabel("Продолжить с меньшим набором, если слов не хватит").check();
+    }
     await page.getByRole("button", { name: "Начать следующий круг" }).click();
 
     await players[0].getByRole("button", { name: "Готов", exact: true }).click();
-    await expect(players[0].getByTestId("current-word")).toHaveText("a piece of cake");
+    const currentIdiom = players[0].getByTestId("current-word");
+    await expect(currentIdiom).toBeVisible();
+    const idiomText = (await currentIdiom.textContent())!;
+    const idiomCard = foodIdioms.find((card) => card.word === idiomText);
+    expect(idiomCard?.definition_en).toBeTruthy();
     await expect(players[0].locator(".taboo-list")).toHaveCount(0);
     await players[0].getByRole("button", { name: "Провал", exact: true }).click();
     await page.getByRole("button", { name: "Подтвердить результаты" }).click();
@@ -345,9 +376,9 @@ test("встроенный словарь, Taboo и смена режима ме
     await page.getByRole("button", { name: "Подтвердить", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Итоги партии" })).toBeVisible();
     await expect(page.locator(".score-list > li").filter({ hasText: "Игрок 1" }).locator("strong")).toHaveText("1");
-    const idiom = page.locator(".report-list > li").filter({ hasText: "a piece of cake" });
-    await idiom.getByText("a piece of cake", { exact: true }).click();
-    await expect(idiom.getByText("Something that is very easy to do.", { exact: true })).toBeVisible();
+    const idiom = page.locator(".report-list > li").filter({ has: page.getByText(idiomText, { exact: true }) });
+    await idiom.getByText(idiomText, { exact: true }).click();
+    await expect(idiom.getByText(idiomCard!.definition_en!, { exact: true })).toBeVisible();
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

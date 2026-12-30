@@ -25,7 +25,7 @@ All five game modes are playable locally with the built-in pilot dictionary. The
 
 Rust, Axum, Tokio, Leptos, WebSocket, Serde, and JSON dictionaries. A single server instance holds rooms in memory. PostgreSQL is a possible future addition if persistent history or accounts are needed.
 
-The planned deployment uses a dedicated Docker container on a VPS and builds through GitHub Actions. The test address and hosting capacity will be confirmed before deployment.
+GitHub Actions builds the production image for a dedicated Docker container behind Nginx. First deployment requires approval. [Deployment guide](docs/DEPLOYMENT.md)
 
 ## Documentation
 
@@ -122,7 +122,7 @@ The Hat — многопользовательская веб-игра для р
 
 Rust, Axum, Tokio, Leptos, WebSocket, Serde, JSON-словари. Одна серверная инстанция и состояние сессий в памяти. В перспективе — PostgreSQL, если появится потребность в постоянной истории и аккаунтах.
 
-Планируется отдельный Docker-контейнер на VPS со сборкой через GitHub Actions. Адрес стенда и ресурсы уточняются перед развёртыванием.
+GitHub Actions собирает образ для отдельного контейнера за Nginx на `hat.tiersall.com`. Первый запуск требует согласования. [Инструкция по развёртыванию](docs/DEPLOYMENT.md)
 
 ## Документация
 

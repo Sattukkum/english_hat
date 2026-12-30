@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 #[cfg(feature = "ssr")]
 mod origin;
 #[cfg(feature = "ssr")]
@@ -8,7 +10,7 @@ mod server;
 #[cfg(feature = "ssr")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use axum::Router;
+    use axum::{http::StatusCode, routing::get, Router};
     use english_hat::app::{shell, App};
     use leptos::logging::log;
     use leptos::prelude::*;
@@ -21,6 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let routes = generate_route_list(App);
 
     let app = Router::new()
+        .route("/healthz", get(|| async { StatusCode::NO_CONTENT }))
         .merge(poc::routes(addr)?)
         .merge(server::routes(addr)?)
         .leptos_routes(&leptos_options, routes, {

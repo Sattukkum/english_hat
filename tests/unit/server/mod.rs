@@ -172,6 +172,27 @@ async fn admission_budget_is_scoped_to_each_peer_and_resets() {
 }
 
 #[test]
+fn proxy_client_ip_requires_opt_in_and_one_valid_address() {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    let peer = IpAddr::V4(Ipv4Addr::new(172, 18, 0, 1));
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("x-the-hat-client-ip", "::1".parse().unwrap());
+    assert_eq!(super::ws::client_ip(peer, &headers, false), peer);
+    assert_eq!(
+        super::ws::client_ip(peer, &headers, true),
+        IpAddr::V6(Ipv6Addr::LOCALHOST)
+    );
+    headers.append("x-the-hat-client-ip", "192.0.2.1".parse().unwrap());
+    assert_eq!(super::ws::client_ip(peer, &headers, true), peer);
+    headers.insert(
+        "x-the-hat-client-ip",
+        "192.0.2.1, 192.0.2.2".parse().unwrap(),
+    );
+    assert_eq!(super::ws::client_ip(peer, &headers, true), peer);
+}
+
+#[test]
 fn built_in_dictionary_word_values_are_unique() {
     let dictionary: serde_json::Value =
         serde_json::from_str(include_str!("../../../assets/dictionaries/pilot.json")).unwrap();

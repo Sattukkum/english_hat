@@ -1,0 +1,28 @@
+name: the-hat
+
+services:
+  app:
+    image: ghcr.io/sattukkum/english_hat:${IMAGE_TAG:?Set IMAGE_TAG to sha-<commit>}
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      ENGLISH_HAT_ORIGIN: https://hat.tiersall.com
+      ENGLISH_HAT_TRUST_PROXY: "true"
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:3000/healthz"]
+      interval: 15s
+      timeout: 4s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    cpus: 1.0
+    pids_limit: 96
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

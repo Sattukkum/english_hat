@@ -1,5 +1,5 @@
 use std::{
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -39,10 +39,23 @@ const PING_INTERVAL: Duration = Duration::from_secs(15);
 const PEER_TIMEOUT: Duration = Duration::from_secs(45);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
+pub(super) fn client_ip(peer: IpAddr, headers: &HeaderMap, trust_proxy: bool) -> IpAddr {
+    let mut values = headers.get_all("x-the-hat-client-ip").iter();
+    if trust_proxy {
+        if let (Some(value), None) = (values.next(), values.next()) {
+            if let Some(ip) = value.to_str().ok().and_then(|value| value.parse().ok()) {
+                return ip;
+            }
+        }
+    }
+    peer
+}
+
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     addr: SocketAddr,
 ) -> Result<Router<S>, Box<dyn std::error::Error>> {
     let origins = Arc::new(AllowedOrigins::from_env("ENGLISH_HAT_ORIGIN", addr)?);
+    let trust_proxy = std::env::var("ENGLISH_HAT_TRUST_PROXY").as_deref() == Ok("true");
     let registry = Registry::new(dictionary::built_in()?);
     let sockets = Arc::new(Semaphore::new(256));
     let generations = Arc::new(AtomicU64::new(1));
@@ -59,7 +72,8 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
                 let Ok(slot) = sockets.try_acquire_owned() else {
                     return StatusCode::TOO_MANY_REQUESTS.into_response();
                 };
-                if !registry.admit(peer.ip(), Instant::now()).await {
+                let ip = client_ip(peer.ip(), &headers, trust_proxy);
+                if !registry.admit(ip, Instant::now()).await {
                     return StatusCode::TOO_MANY_REQUESTS.into_response();
                 }
                 let generation = generations.fetch_add(1, Ordering::Relaxed);
