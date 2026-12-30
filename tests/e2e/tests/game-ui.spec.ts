@@ -338,9 +338,11 @@ test("встроенный словарь, Taboo и смена режима ме
         const guesser = players[1];
         await expect(guesser.getByTestId("current-word")).toHaveCount(0);
         await expect(guesser.locator(".taboo-list")).toHaveCount(0);
-        await expect(explainer.getByText("Справка о слове", { exact: true })).toHaveCount(0);
-        await page.getByText("Справка о слове", { exact: true }).click();
-        await expect(page.getByText("Определение", { exact: true })).toBeVisible();
+        await expect(explainer.getByRole("button", { name: "Справка о слове" })).toHaveCount(0);
+        await page.getByRole("button", { name: "Справка о слове" }).click();
+        const notes = page.getByRole("dialog", { name: "Справка о слове" });
+        await expect(notes.getByText("Определение", { exact: true })).toBeVisible();
+        await notes.getByRole("button", { name: "Закрыть" }).click();
         await explainer.getByRole("button", { name: "Отгадано", exact: true }).click();
         await expect(explainer.getByText("Отгадано 1 из 2")).toBeVisible();
       }
@@ -376,10 +378,168 @@ test("встроенный словарь, Taboo и смена режима ме
     await page.getByRole("button", { name: "Подтвердить", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Итоги партии" })).toBeVisible();
     await expect(page.locator(".score-list > li").filter({ hasText: "Игрок 1" }).locator("strong")).toHaveText("1");
-    const idiom = page.locator(".report-list > li").filter({ has: page.getByText(idiomText, { exact: true }) });
-    await idiom.getByText(idiomText, { exact: true }).click();
+    const idiomButton = page.getByRole("button", { name: idiomText });
+    const idiom = page.locator(".report-list > li").filter({ has: idiomButton });
+    await idiom.getByRole("button").click();
     await expect(idiom.getByText(idiomCard!.definition_en!, { exact: true })).toBeVisible();
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
+  }
+});
+
+test("iframe принимает разные размеры без перезагрузки, основные элементы раунда остаются видны", async ({ page, browser, baseURL }) => {
+  test.setTimeout(65_000);
+  const board = createServer((_request, response) => {
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    response.end(`<iframe title="The Hat" sandbox="allow-scripts allow-same-origin"
+      style="width: 1000px; height: 600px; border: 0" src="${baseURL}"></iframe>`);
+  });
+  const guestContext = await browser.newContext();
+  try {
+    const listening = once(board, "listening");
+    board.listen(0, "127.0.0.1");
+    await listening;
+    await page.goto(`http://127.0.0.1:${(board.address() as AddressInfo).port}/`);
+
+    const frame = page.frameLocator("iframe");
+    const iframe = page.locator("iframe");
+    const sizes = [[1000, 600], [800, 500], [600, 400]];
+    async function resize(width: number, height: number) {
+      await iframe.evaluate((element, size) => {
+        element.style.width = size.width + "px";
+        element.style.height = size.height + "px";
+      }, { width, height });
+      await expect.poll(() => frame.locator("body").evaluate(() => [innerWidth, innerHeight]))
+        .toEqual([width, height]);
+    }
+    async function fits(locator: ReturnType<FrameLocator["locator"]>) {
+      await expect(locator).toBeVisible();
+      await expect(locator).toBeInViewport({ ratio: .98 });
+      await expect.poll(() => locator.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.top >= -1 && rect.left >= -1
+          && rect.bottom <= innerHeight + 1 && rect.right <= innerWidth + 1;
+      })).toBe(true);
+    }
+    async function noPageScroll() {
+      await expect.poll(() => frame.locator(".game-main").evaluate((element) => ({
+        mainVerticalOverflow: Math.max(0, element.scrollHeight - element.clientHeight - 1),
+        mainHorizontalOverflow: Math.max(0, element.scrollWidth - element.clientWidth - 1),
+        documentVerticalOverflow: Math.max(0, document.documentElement.scrollHeight - innerHeight - 1),
+      }))).toEqual({ mainVerticalOverflow: 0, mainHorizontalOverflow: 0, documentVerticalOverflow: 0 });
+    }
+
+    await expect(frame.locator(".game-app")).toHaveClass(/is-embedded/);
+    const signIn = frame.getByRole("group", { name: "Sign-in options" });
+    const artwork = frame.locator(".landing-art");
+    const originalArtwork = await artwork.boundingBox();
+    const originalName = await frame.getByLabel("Your name").boundingBox();
+    const originalSubmit = await frame.getByRole("button", { name: "Join room", exact: true }).boundingBox();
+    expect(originalArtwork).not.toBeNull();
+    await signIn.getByRole("button", { name: "Create a room" }).click();
+    await expect(frame.getByLabel("Room code", { exact: true })).toBeHidden();
+    expect(await artwork.boundingBox()).toEqual(originalArtwork);
+    expect(await frame.getByLabel("Your name").boundingBox()).toEqual(originalName);
+    expect(await frame.getByRole("button", { name: "Create room", exact: true }).boundingBox()).toEqual(originalSubmit);
+
+    const rules = frame.getByRole("button", { name: "How to play" });
+    await rules.click();
+    const dialog = frame.getByRole("dialog", { name: "How to play" });
+    await expect(dialog.getByRole("heading", { name: "Clues and modes" })).toBeVisible();
+    expect(await artwork.boundingBox()).toEqual(originalArtwork);
+    await dialog.getByRole("button", { name: "Close" }).press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(rules).toBeFocused();
+
+    for (const [width, height] of sizes) {
+      await resize(width, height);
+      await fits(frame.getByRole("button", { name: "Create room", exact: true }));
+      await noPageScroll();
+    }
+    await expect(artwork).toBeHidden();
+    await rules.click();
+    await fits(dialog.getByRole("button", { name: "Close" }));
+    await expect.poll(() => dialog.locator(".dialog-content").evaluate((element) =>
+      element.scrollHeight > element.clientHeight
+    )).toBe(true);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+    await frame.getByLabel("Your name").fill("Host");
+    await frame.getByRole("button", { name: "Create room", exact: true }).click();
+    const code = await frame.locator(".invite code").textContent();
+    const guest = await guestContext.newPage();
+    await guest.goto(baseURL!);
+    await guest.getByLabel("Your name").fill("Guest");
+    await guest.getByLabel("Room code", { exact: true }).fill(code!);
+    await guest.getByRole("button", { name: "Join room", exact: true }).click();
+    await expect(frame.getByText("Guest", { exact: true })).toBeVisible();
+
+    const start = frame.getByRole("button", { name: "Start game", exact: true });
+    const startPosition = await start.boundingBox();
+    const settings = frame.locator(".settings-editor");
+    await settings.getByText(/^Topics/).click();
+    await expect.poll(() => frame.locator(".lobby-config").evaluate((element) =>
+      element.scrollHeight > element.clientHeight
+    )).toBe(true);
+    expect(await start.boundingBox()).toEqual(startPosition);
+    await settings.getByText(/^Topics/).click();
+    await frame.getByLabel("I’m playing too").check();
+    const mode = settings.getByRole("combobox", { name: "Mode" });
+    await mode.click();
+    await settings.getByRole("option", { name: "Taboo", exact: true }).click();
+    await settings.getByLabel("Round length (sec)").fill("60");
+    await settings.getByLabel("Hat size").fill("10");
+    await settings.getByRole("button", { name: "Save settings" }).click();
+    await fits(start);
+    await noPageScroll();
+    await start.click();
+
+    const ready = frame.getByRole("button", { name: "Ready", exact: true });
+    await fits(ready);
+    await ready.click();
+    const word = frame.getByTestId("current-word");
+    await expect(word).toBeVisible();
+    const currentWord = await word.textContent();
+    for (const [width, height] of sizes) {
+      await resize(width, height);
+      await fits(frame.getByRole("timer"));
+      await fits(word);
+      await expect(word).toHaveText(currentWord!);
+      await fits(frame.getByRole("button", { name: "Guessed", exact: true }));
+      await fits(frame.getByRole("button", { name: "Failed", exact: true }));
+      await noPageScroll();
+    }
+
+    const wordPosition = await word.boundingBox();
+    await settings.getByText("Game settings", { exact: true }).click();
+    await settings.getByText(/^Topics/).click();
+    expect(await word.boundingBox()).toEqual(wordPosition);
+    await fits(frame.getByRole("timer"));
+    await fits(frame.getByRole("button", { name: "Guessed", exact: true }));
+    await fits(frame.getByRole("button", { name: "Failed", exact: true }));
+
+    await frame.getByRole("button", { name: "Guessed", exact: true }).click();
+    await frame.getByRole("button", { name: "Failed", exact: true }).click();
+    const confirm = frame.getByRole("button", { name: "Confirm results" });
+    await fits(confirm);
+    await confirm.click();
+
+    await guest.getByRole("button", { name: "Ready", exact: true }).click();
+    await expect(guest.getByTestId("current-word")).toBeVisible();
+    await guest.getByRole("button", { name: "Failed", exact: true }).click();
+    await fits(confirm);
+    await confirm.click();
+
+    for (const [width, height] of sizes) {
+      await resize(width, height);
+      await fits(frame.getByRole("heading", { name: "Final scores" }));
+      await fits(frame.getByRole("heading", { name: "Words played" }));
+      await fits(frame.getByRole("button", { name: "Back to lobby" }));
+      await noPageScroll();
+    }
+    await expect(guest.locator(".game-app")).not.toHaveClass(/is-embedded/);
+  } finally {
+    board.close();
+    await guestContext.close();
   }
 });

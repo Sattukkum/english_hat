@@ -161,6 +161,13 @@ impl Client {
     }
 
     pub(super) fn mount(self) {
+        self.embedded.set(web_sys::window().is_some_and(|window| {
+            window
+                .parent()
+                .ok()
+                .flatten()
+                .is_some_and(|parent| parent != window)
+        }));
         let saved = web_sys::window()
             .and_then(|window| window.local_storage().ok().flatten())
             .and_then(|store| store.get_item(LANGUAGE_KEY).ok().flatten());

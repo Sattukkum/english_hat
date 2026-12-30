@@ -30,7 +30,7 @@ pub(super) fn Lobby(client: Client) -> impl IntoView {
     };
 
     view! {
-        <section class="page-heading">
+        <section class="page-heading lobby-heading">
             <h1>{client.text("Lobby", "Лобби")}</h1>
             <p>{move || if client.view(|state| state.me.is_teacher).unwrap_or(false) {
                 client.tr("Share the code and prepare words for the first round.", "Поделитесь кодом и подготовьте слова к первому раунду.")

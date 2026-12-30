@@ -33,6 +33,7 @@ pub(super) type Message = (String, String);
 pub(super) struct Client {
     pub(super) snapshot: RwSignal<Option<Snapshot>>,
     pub(super) status: RwSignal<Connection>,
+    pub(super) embedded: RwSignal<bool>,
     pub(super) hydrated: RwSignal<bool>,
     pub(super) busy: RwSignal<bool>,
     pub(super) language: RwSignal<Language>,
@@ -53,6 +54,7 @@ impl Client {
             snapshot: RwSignal::new(None),
             status: RwSignal::new(Connection::Landing),
             hydrated: RwSignal::new(false),
+            embedded: RwSignal::new(false),
             busy: RwSignal::new(false),
             language: RwSignal::new(Language::English),
             error: RwSignal::new(None),

@@ -7,6 +7,7 @@ use crate::vocabulary::CardDetails;
 
 use super::{
     client::Client,
+    dialog::DialogPanel,
     model::{outcome, ReportRow, Snapshot},
     vocabulary::Glossary,
 };
@@ -126,7 +127,7 @@ pub(super) fn FinalReport(client: Client) -> impl IntoView {
                 <p class="hint">{client.text("The final circle was incomplete. The number of turns may differ.", "Последний круг сыгран не полностью. Число ходов может отличаться.")}</p>
             </Show>
         </section>
-        <div class="game-grid round-grid">
+        <div class="game-grid round-grid report-grid">
             <section class="surface report">
                 <div class="section-heading">
                     <h2>{client.text("Words played", "Слова партии")}</h2>
@@ -149,15 +150,17 @@ pub(super) fn FinalReport(client: Client) -> impl IntoView {
                     <ul class="report-list">
                         {move || groups().map(|words| words.into_iter().map(|group| {
                             let attempts = group.attempts;
+                            let word = group.word.clone();
                             view! {
-                                <li><details>
-                                    <summary>
+                                <li><DialogPanel client title={("Word notes", "Справка о слове")} trigger_class="report-word"
+                                    trigger=Box::new(move || view! {
                                         <strong lang="en">{group.word}</strong>
                                         <span class="hint">{client.tr(format!("{} guessed / {} not guessed", group.guessed, group.missed), format!("{} отгадано / {} не отгадано", group.guessed, group.missed))}</span>
-                                    </summary>
+                                    }.into_any())>
+                                    <strong lang="en">{word}</strong>
                                     <Glossary client details=group.details/>
-                                    <ul>{attempts.into_iter().map(|attempt| view! { <li>{attempt}</li> }).collect_view()}</ul>
-                                </details></li>
+                                    <ul class="report-attempts">{attempts.into_iter().map(|attempt| view! { <li>{attempt}</li> }).collect_view()}</ul>
+                                </DialogPanel></li>
                             }
                         }).collect_view())}
                     </ul>
@@ -172,10 +175,9 @@ pub(super) fn FinalReport(client: Client) -> impl IntoView {
                         }>{client.text("Load more", "Загрузить ещё")}</button>
                     </Show>
                     <Show when=move || !words_text().is_empty()>
-                        <details class="rules">
-                            <summary>{client.text("Copy the list manually", "Список для ручного копирования")}</summary>
+                        <DialogPanel client title={("Copy the list manually", "Список для ручного копирования")}>
                             <label class="field"><span class="sr-only">{client.text("Word list", "Список слов")}</span><textarea readonly rows="4" prop:value=words_text/></label>
-                        </details>
+                        </DialogPanel>
                     </Show>
                     {move || current_report().map(|page| page.items.into_iter()
                         .filter(|row| row.attempt.is_none() && row.end_reason == "disconnected")

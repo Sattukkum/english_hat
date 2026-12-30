@@ -3,6 +3,7 @@ use serde_json::json;
 
 use super::{
     client::Client,
+    dialog::DialogPanel,
     lobby::{CardEditor, EligibleCount, Members, SettingsEditor},
     model::{outcome, Attempt, Phase, Role},
     vocabulary::{mode_rule, mode_title, Glossary, WordFields, CUSTOM_CARDS_VISIBLE},
@@ -43,12 +44,12 @@ pub(super) fn Play(client: Client) -> impl IntoView {
                 })).flatten().unwrap_or_default()}</span>
             </div>
         </section>
-        <div class="game-grid round-grid">
-            <div class="stack">
+        <div class="game-grid round-grid play-grid">
+            <div class="stack play-primary">
                 <Show when=in_round fallback=move || view! { <Intermission client/> }>
                     <RoundPanel client/>
                 </Show>
-                <Show when=move || teacher() && in_round()>
+                <Show when=move || teacher() && in_round() && !client.embedded.get()>
                     <SettingsEditor client/>
                 </Show>
             </div>
@@ -59,6 +60,9 @@ pub(super) fn Play(client: Client) -> impl IntoView {
                         <h2>{client.text("Game controls", "Управление партией")}</h2>
                         <TeacherActions client/>
                     </section>
+                </Show>
+                <Show when=move || teacher() && in_round() && client.embedded.get()>
+                    <SettingsEditor client/>
                 </Show>
                 <Members client/>
             </aside>
@@ -214,13 +218,14 @@ fn RoundPanel(client: Client) -> impl IntoView {
                         <div class="round-prompt"><h2>{client.text("Get ready", "Приготовьтесь")}</h2><p>{client.text("The word will appear when the round starts.", "Слово откроется с началом раунда.")}</p></div>
                     }.into_any(),
                     Some(Phase::Active | Phase::Paused) => view! {
+                        <div class="active-round">
                         <Show when=move || word().is_some() fallback=move || view! {
                             <div class="round-prompt">
                                 <h2>{move || if phase.get() == Some(Phase::Paused) { client.tr("Round paused", "Раунд приостановлен") } else if role.get() == Some(Role::Guesser) { client.tr("It’s your turn to guess", "Ваша очередь угадывать") } else { client.tr("Another pair is playing", "Сейчас играет другая пара") }}</h2>
                                 <p>{move || if phase.get() == Some(Phase::Paused) { client.tr("The host will resume the round.", "Продолжение запустит ведущий.") } else if role.get() == Some(Role::Guesser) { client.tr("Say your guesses aloud in English.", "Называйте догадки вслух по-английски.") } else { client.tr("Watch the clock and the round score.", "Следите за временем и счётом раунда.") }}</p>
                             </div>
                         }>
-                            <div class="word-card">
+                            <div class="word-card" class:long-word=move || word().is_some_and(|text| text.chars().count() > 32)>
                                 <small>{client.text("Current word", "Текущее слово")}</small>
                                 <strong lang="en" data-testid="current-word">{move || word().unwrap_or_default()}</strong>
                             </div>
@@ -234,7 +239,9 @@ fn RoundPanel(client: Client) -> impl IntoView {
                                 </div>
                             })}
                             {move || client.view(|state| state.private.as_ref()?.current_card.as_ref()?.details.clone()).flatten().map(|details| view! {
-                                <details class="rules"><summary>{client.text("Word notes", "Справка о слове")}</summary><Glossary client details/></details>
+                                <div class="round-word-notes"><DialogPanel client title={("Word notes", "Справка о слове")}>
+                                    <Glossary client details/>
+                                </DialogPanel></div>
                             })}
                         </Show>
                         <Show when=move || role.get() == Some(Role::Explainer) && phase.get() == Some(Phase::Active) && word().is_some()>
@@ -246,17 +253,18 @@ fn RoundPanel(client: Client) -> impl IntoView {
                             </div>
                         </Show>
                         <Show when=move || phase.get() == Some(Phase::Paused)>
-                            <p class="hint">{move || client.view(|state| {
+                            <p class="hint pause-note">{move || client.view(|state| {
                                 state.game.as_ref()?.round_info.as_ref()?.pause_reason.as_deref()
                                     .map(|reason| if reason == "disconnected" { client.tr("Paused because a player disconnected.", "Пауза из-за отключения игрока.") } else { client.tr("The host paused the round.", "Ведущий поставил раунд на паузу.") })
                             }).flatten().unwrap_or(client.tr("The round is paused.", "Раунд на паузе."))}</p>
                         </Show>
+                        </div>
                     }.into_any(),
                     Some(Phase::Review) => view! { <Review client/> }.into_any(),
                     _ => ().into_any(),
                 }}
             </div>
-            <p class="hint">{move || { let (en, ru) = mode_rule(mode()); client.tr(en, ru) }}</p>
+            <p class="hint round-rule">{move || { let (en, ru) = mode_rule(mode()); client.tr(en, ru) }}</p>
             <footer class="round-footer">
                 <span>{move || client.view(|state| state.game.as_ref()?.round_info.as_ref().map(|round| {
                     client.tr(format!("Guessed {} of {}", round.guessed_count, round.shown_count), format!("Отгадано {} из {}", round.guessed_count, round.shown_count))
@@ -264,9 +272,9 @@ fn RoundPanel(client: Client) -> impl IntoView {
                 {move || client.view(|state| {
                     let (next, guesser) = state.game.as_ref()?.next_pair()?;
                     Some(client.tr(format!("Next: {} → {}", state.name(next), state.name(guesser)), format!("Дальше: {} → {}", state.name(next), state.name(guesser))))
-                }).flatten().map(|next| view! { <span>{next}</span> })}
+                }).flatten().map(|next| view! { <span class="next-pair">{next}</span> })}
+                <super::Rules client/>
             </footer>
-            <super::Rules client/>
         </section>
     }
 }

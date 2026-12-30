@@ -1,9 +1,11 @@
 mod client;
+mod dialog;
 mod dropdown;
 mod lobby;
 mod model;
 mod play;
 mod report;
+mod rules;
 mod vocabulary;
 
 use leptos::prelude::*;
@@ -16,6 +18,7 @@ use lobby::Lobby;
 use model::Phase;
 use play::Play;
 use report::FinalReport;
+use rules::Rules;
 
 #[component]
 pub(crate) fn GamePage() -> impl IntoView {
@@ -29,7 +32,7 @@ pub(crate) fn GamePage() -> impl IntoView {
     });
 
     view! {
-        <div class="game-app">
+        <div class="game-app" class:is-embedded=move || client.embedded.get()>
             <header class="site-header">
                 <div class="site-header-inner">
                     <div class="brand">
@@ -72,9 +75,9 @@ pub(crate) fn GamePage() -> impl IntoView {
                     </section>
                 </Show>
                 {move || match screen.get() {
-                    1 => view! { <RoomHeader client/> <Lobby client/> }.into_any(),
-                    2 => view! { <RoomHeader client/> <Play client/> }.into_any(),
-                    3 => view! { <RoomHeader client/> <FinalReport client/> }.into_any(),
+                    1 => view! { <div class="room-screen"><RoomHeader client/> <Lobby client/></div> }.into_any(),
+                    2 => view! { <div class="room-screen"><RoomHeader client/> <Play client/></div> }.into_any(),
+                    3 => view! { <div class="room-screen"><RoomHeader client/> <FinalReport client/></div> }.into_any(),
                     _ => view! { <Entrance client/> }.into_any(),
                 }}
             </main>
@@ -149,15 +152,13 @@ fn Entrance(client: Client) -> impl IntoView {
                                     placeholder=client.text("What should we call you?", "Как к вам обращаться?") prop:value=move || name.get()
                                     on:input=move |e| name.set(event_target_value(&e)) on:keydown=enter disabled=disabled/>
                             </label>
-                            <Show when=move || mode.get() == EntranceMode::Join>
-                                <label class="field" for="join-code">
-                                    <span>{client.text("Room code", "Код комнаты")}</span>
-                                    <input id="join-code" class="code-input" maxlength="6" autocomplete="off" spellcheck="false"
-                                        autocapitalize="characters" placeholder=client.text("6 characters", "6 символов") prop:value=move || code.get()
-                                        on:input=move |e| code.set(event_target_value(&e).to_ascii_uppercase())
-                                        on:keydown=enter disabled=disabled/>
-                                </label>
-                            </Show>
+                            <label class="field join-code-slot" for="join-code" aria-hidden=move || (mode.get() != EntranceMode::Join).to_string()>
+                                <span>{client.text("Room code", "Код комнаты")}</span>
+                                <input id="join-code" class="code-input" maxlength="6" autocomplete="off" spellcheck="false"
+                                    autocapitalize="characters" placeholder=client.text("6 characters", "6 символов") prop:value=move || code.get()
+                                    on:input=move |e| code.set(event_target_value(&e).to_ascii_uppercase())
+                                    on:keydown=enter disabled=move || disabled() || mode.get() != EntranceMode::Join/>
+                            </label>
                         </Show>
                         <button type="button" class="button primary full" disabled=disabled on:click=move |_| submit()>
                             {move || if !client.hydrated.get() { client.tr("Loading…", "Загрузка…") } else if waiting() { client.tr("Connecting…", "Подключаемся…") } else {
@@ -189,16 +190,6 @@ fn Entrance(client: Client) -> impl IntoView {
             </section>
             <div class="landing-art" aria-hidden="true"><img src="/hat-portrait.webp" alt="" width="900" height="1200"/></div>
         </div>
-    }
-}
-
-#[component]
-fn Rules(client: Client) -> impl IntoView {
-    view! {
-        <details class="rules">
-            <summary>{client.text("How to play", "Как играть")}</summary>
-            <p>{client.text("Describe the word in English. No related words, translations, spelling clues, or rhymes. The explainer and guesser each earn a point for every correct answer.", "Объясняющий описывает слово по-английски. Однокоренные слова, перевод, подсказки по буквам и созвучию запрещены. За каждый верный ответ объясняющий и отгадывающий получают по одному очку.")}</p>
-        </details>
     }
 }
 
